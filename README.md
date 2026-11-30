@@ -73,7 +73,7 @@ The side panels hide with the **‹ ›** buttons on the edges of the 3D view (o
 The **Calibration** page (top bar) lists every component in your build that needs calibrating or adjusting.
 
 - **Automatic** (the firmware calibrates itself from a Serial Monitor command, 115200 baud, line ending Newline, and saves it in the ESP32's flash with the Preferences library, so it survives power-off and new uploads):
-  - **HC-SR04**: `empty` with the tank empty, `full` with it filled to your full mark (unplug the battery’s red lead from the 6V+ row first). `dist` shows the distance now.
+  - **HC-SR04**: already calibrated from the real tank's measurements. The tank is 13.3 cm tall, full is 11.5 cm of water, and the sensor tip (the mesh face of the silver cylinders, not the board) is 15.0 cm above the inside floor of the tank (measured 14.8–15.2 cm), so the sketch has `TANK_EMPTY_CM = 15.0` and `TANK_FULL_CM = 3.5`, with the speed of sound at 28 °C (`AIR_TEMP_C`). The simulator's tank uses the same sizes. Levels: 0–5 % EMPTY (red), 6–34 % almost empty (orange, LCD `NEAR EMPTY`), 35–79 % HALF (blue), 80–100 % FULL (green). On the real build, mount the sensor tips 15.0 cm above the inside floor and check once with `dist` (it should print 15.0 minus the water depth). Only if that is more than 1 cm off: `empty` with the tank empty, `full` with it filled to your full mark (unplug the battery’s red lead from the 6V+ row first).
   - **MQ-2**: `clean` in clean air after warm-up: that reading becomes 0 ppm.
   - **DHT22** (optional): `temp 29.5` with a trusted thermometer's reading saves an offset.
   - `cal` shows the saved values, `reset` goes back to the defaults in the code.

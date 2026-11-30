@@ -230,7 +230,11 @@ for (const w of saved.wires || []) if (pinInBuild(w.a) && pinInBuild(w.b)) addWi
 hw.rebuild();
 
 // ---------- editor + runtime ----------
-if (saved.code && isOldDefault(saved.code)) { saved.code = buildSketch(options); migrated.push('your unedited firmware was updated to the latest version (sensor calibration commands, minimum spray time, wet-sensor hold)'); }
+if (saved.code && isOldDefault(saved.code)) { saved.code = buildSketch(options); migrated.push('your unedited firmware was updated to the latest version (tank calibrated from your measurements: empty 15.0 cm, full 3.5 cm)'); }
+// The model tank was resized to the real one (13.3 cm, full at 11.5 cm, sensor tip 15.0 cm above the floor): a tank calibration saved
+// in the simulated flash for the old 9.3 cm model no longer fits, so drop it once and use the measured defaults.
+{ const fg = nvs.data.fireguard, sim = nvs.data._sim || {};
+  if (sim.tankGeom !== '150/115') { if (fg && (fg.tankEmpty !== undefined || fg.tankFull !== undefined)) { delete fg.tankEmpty; delete fg.tankFull; migrated.push('the old model tank’s saved calibration was cleared (the tank now uses your measurements)'); } nvs.data._sim = { ...sim, tankGeom: '150/115' }; nvs.save(); } }
 const editor = createEditor($('editor'), saved.code || buildSketch(options), () => { clearTimeout(editor._t); editor._t = setTimeout(save, 400); });
 const serialEl = $('serial');
 const serialListeners = [];

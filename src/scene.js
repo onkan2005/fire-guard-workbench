@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mat, box, cyl, shadow, canvasTex, txt, softSprite, BLACK } from './helpers.js';
-import { TANK_FULL_MM, TANK_FACE_MM } from './world.js';
+import { TANK_HEIGHT_MM, TANK_FULL_MM, TANK_FACE_MM } from './world.js';
 
 export const VIEWS = {
   bench: { pos: [10, 340, 370], target: [20, 0, 50] },
@@ -111,7 +111,9 @@ function buildDiorama(scene) {
 
   // tank
   // Tall tank read from above by the HC-SR04 (on a bracket over the rim); FULL = water depth when full.
-  const T = { x: -60, z: -300, r: 40, h: 90 }, FULL = TANK_FULL_MM, FACE = TANK_FACE_MM;
+  // The diorama is drawn smaller than life: the real tank is scaled so the sensor face stays under its bracket plate.
+  const VIS = 93.4 / TANK_FACE_MM, FULL = TANK_FULL_MM * VIS, FACE = TANK_FACE_MM * VIS;
+  const T = { x: -60, z: -300, r: 40, h: 3 + TANK_HEIGHT_MM * VIS };
   const tankWall = shadow(new THREE.Mesh(new THREE.CylinderGeometry(T.r, T.r, T.h, 48, 1, true), glass)); tankWall.position.set(T.x, Y0 + T.h / 2, T.z); tankWall.castShadow = false; g.add(tankWall);
   cyl(g, T.r + 1, 3, mat('#9aa3ab'), T.x, Y0, T.z, 48);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(T.r, 1.2, 8, 48), mat('#9aa3ab')); rim.rotation.x = Math.PI / 2; rim.position.set(T.x, Y0 + T.h, T.z); g.add(rim);

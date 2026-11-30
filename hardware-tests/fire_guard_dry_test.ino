@@ -76,8 +76,10 @@ const int REFILL_START  = 30;   // % tank
 const int REFILL_STOP   = 95;
 const unsigned long MIN_SPRAY_MS = 5000;  // once on, the sprinkler runs at least 5 s (no on/off chatter)
 const unsigned long SETTLE_MS    = 5000;  // after spraying, wet sensors get 5 s to settle
-const float TANK_EMPTY_CM = 9.34; // default sensor-to-water distance with the tank empty...
-const float TANK_FULL_CM  = 2.0;  // ...and full. Calibrate yours: type empty / full in the Serial Monitor
+// Tank measured with a ruler: sensor tip (mesh face) 15.0 cm above the inside floor (measured 14.8-15.2), tank 13.3 cm tall, full = 11.5 cm of water.
+const float TANK_EMPTY_CM = 15.0; // sensor to the tank floor (tank empty)
+const float TANK_FULL_CM  = 3.5;  // sensor to the water when full: 15.0 - 11.5. Already calibrated, no need to type empty / full
+const float AIR_TEMP_C    = 28.0; // room temperature, for the speed of sound (348 m/s at 28 C)
 
 // ---- DRY TEST settings ----
 bool fakeTank = true;          // true: pretend the tank level below. Type "real" to use the HC-SR04
@@ -196,7 +198,8 @@ float readDistanceCm() {
   digitalWrite(TRIG_PIN, LOW);
   long echoUs = pulseIn(ECHO_PIN, HIGH, 30000);   // round trip time, 30 ms timeout
   if (echoUs == 0) return -1;
-  return echoUs * 0.0343 / 2;           // speed of sound 343 m/s, there and back
+  float cmPerUs = (331.3 + 0.606 * AIR_TEMP_C) / 10000.0;  // speed of sound at room temperature, in cm/µs
+  return echoUs * cmPerUs / 2;          // there and back
 }
 
 // Water is high = distance is small. Calibrate the two distances on your real tank.

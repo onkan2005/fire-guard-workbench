@@ -12,9 +12,13 @@ export function createCalibration({ page, getOptions, world, nvs, send, onSerial
   const CARDS = [
     {
       id: 'us', part: 'us', name: 'HC-SR04 tank level sensor', mode: 'auto', when: o => o.level === 'ultrasonic',
-      why: 'It measures the distance from the sensor down to the water. The code needs two distances from your own tank, empty and full, to turn that into 0–100 %. The sensor measures both itself.',
+      why: 'It measures the distance from the sensor down to the water. The code needs two distances, empty and full, to turn that into 0–100 %. They are already set from your tank’s measurements, so on the real build you only mount it at the same height and check once.',
       steps: [
-        'Mount the sensor where it will stay: above the tank, pointing straight down, centred over the opening.',
+        '<b>Already calibrated from measurements</b>: tank 13.3 cm tall, full = <b>11.5 cm of water</b>, sensor tip 15.0 cm above the inside floor of the tank, so <code>TANK_EMPTY_CM = 15.0</code> and <code>TANK_FULL_CM = 3.5</code> (15.0 − 11.5) are in the sketch. Levels: 0–5 % EMPTY (red), 6–34 % ALMOST EMPTY (orange), 35–79 % HALF (blue), 80–100 % FULL (green).',
+        'Mount the sensor <b>tips (the mesh faces of the two silver cylinders, not the board) 15.0 cm above the inside floor of the tank</b> (1.7 cm above the rim), pointing straight down, centred over the opening. Every 1 cm off shifts the reading by about 9 %.',
+        'Check it once, with whatever water is in the tank: type <code>dist</code>. It should print 15.0 minus the water depth you measure with a ruler (for example 6.0 cm of water → about 9.0 cm). Within ±0.5 cm is good: you are done.',
+        'Board calibrated before? Type <code>reset</code> once so it uses these values instead of the old saved ones.',
+        '<b>Only if the check is off by more than 1 cm</b>, calibrate it physically:',
         '<b>Unplug the battery’s red lead</b> from the 6V+ row, or the refill pump starts filling the tank as soon as it is empty.',
         SERIAL,
         'Empty the tank completely and type <code>empty</code>. The ESP32 averages 10 readings and saves the distance.',
@@ -22,8 +26,11 @@ export function createCalibration({ page, getOptions, world, nvs, send, onSerial
         'Type <code>cal</code> to see the saved values, or <code>dist</code> to see the distance right now. Plug the red lead back in.',
         'Done: the values stay in the ESP32’s flash through power-offs and new uploads. Type <code>reset</code> to go back to the defaults.',
       ],
-      savedText: () => `Saved: empty ${fmt(saved().tankEmpty, 'cm')}, full ${fmt(saved().tankFull, 'cm')}`,
+      savedText: () => saved().tankEmpty === undefined && saved().tankFull === undefined
+        ? 'In use: empty <b>15.0 cm</b>, full <b>3.5 cm</b> <span class="mu">(from your tank measurements, in the sketch)</span>'
+        : `Saved by a physical calibration: empty ${fmt(saved().tankEmpty, 'cm')}, full ${fmt(saved().tankFull, 'cm')} <span class="mu">(“Reset all” goes back to the measured 15.0 / 3.5 cm)</span>`,
       actions: [
+        { label: 'Check: 6.0 cm of water (52 %) + send “dist” (expect ≈ 9.0 cm)', run: async () => { world.pumpPower = false; world.tank = 600 / 11.5; await wait(400); send('dist'); world.pumpPower = true; } },
         { label: '1. Unplug the battery’s red lead + empty the tank + send “empty”', run: async () => { world.pumpPower = false; world.tank = 0; await wait(400); send('empty'); } },
         { label: '2. Fill to the full mark + send “full”', run: async () => { world.pumpPower = false; world.tank = 100; await wait(400); send('full'); } },
         { label: '3. Plug the red lead back in', run: async () => { world.pumpPower = true; } },

@@ -1,5 +1,6 @@
 // Electrical model: nets from wires, voltages, part behaviour, and wiring checks.
 import { PARTS, ESP_GPIO_PIN, gpioOf, ADC1, ADC2, INPUT_ONLY, FLASH, STRAP, UART } from './parts.js';
+import { AMB, soundSpeed } from './world.js';
 
 const SUP = { 'esp.3V3': ['3V3', 3.3], 'esp.5V': ['5V', 5], 'esp.GND1': ['GND', 0], 'esp.GND2': ['GND', 0], 'esp.GND3': ['GND', 0], 'psu.VCC': ['PSU', 6], 'psu.GND': ['PGND', 0] };
 const PIN_GPIO = {}; for (const g in ESP_GPIO_PIN) PIN_GPIO[ESP_GPIO_PIN[g]] = +g;
@@ -77,7 +78,7 @@ export class Hardware {
     const v = this.vcc('us'); if (v < 4.5) return { why: v ? 'the HC-SR04 needs 5 V, it is only getting ' + v.toFixed(1) + ' V' : 'the HC-SR04 has no power' };
     if (!this.usPing) return { why: 'no TRIG pulse was sent before pulseIn() (TRIG HIGH for 10 µs, then LOW)' };
     this.usPing = false; this.lastPing = performance.now();
-    return { us: this.world.usDistanceMm() / 1000 / 343 * 2 * 1e6 };
+    return { us: this.world.usDistanceMm() / 1000 / soundSpeed(AMB) * 2 * 1e6 }; // air over the tank stays at room temperature
   }
 
   // ---------- what the outside world sees right now ----------
