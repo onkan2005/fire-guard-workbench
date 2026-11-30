@@ -343,7 +343,7 @@ void handleSerial() {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(FLAME_PIN, INPUT);
+  pinMode(FLAME_PIN, INPUT_PULLUP);  // built-in pull-up: a loose DO wire reads "no flame" instead of random on/off
   pinMode(TRIG_PIN, OUTPUT);
   digitalWrite(TRIG_PIN, LOW);
   pinMode(ECHO_PIN, INPUT);

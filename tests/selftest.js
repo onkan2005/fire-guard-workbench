@@ -537,6 +537,13 @@ void loop() { delay(1000); }
         ok('Fire out: pump noise does not keep the sprinkler going', after === 0, `${after} of 40`);
         await tog('b:noise', false);
       }
+      { // a loose flame DO wire leaves GPIO27 floating: the built-in pull-up must read "no flame", not random on/off
+        const snap = fg.hw.wires.map(({ a, b, color }) => ({ a, b, color }));
+        loadWires(drop(snap, 'flame.DO', 'esp.27')); fg.world.reset(); fg.rt.stop(); await wait(50); await fg.run();
+        let red = 0, spr = 0; for (let i = 0; i < 60; i++) { await fg.simulate(250); if (litIn('FUME').join() === 'Red') red++; if (o().sprPump) spr++; }
+        ok('Flame sensor DO wire loose: GPIO27 pull-up reads no flame (no blinking fire, no sprinkler)', red === 0 && spr === 0, `red ${red}, sprinkler ${spr}`);
+        loadWires(snap);
+      }
       document.getElementById('faultReset').click(); await wait(50);
       ok('All off resets every fault', Object.values(fg.hw.faults).every(v => !v) && /all off/.test(document.querySelector('#faults summary').textContent));
       fg.rt.stop(); fg.world.reset();
