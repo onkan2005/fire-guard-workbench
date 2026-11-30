@@ -11,7 +11,7 @@ export function buildSketch() {
 //
 // Team Workshop 2.30 criteria, and where each one is in this sketch:
 //   Sprinkler pump: ON when fire is detected and sprays a SPECIFIC water volume for the fire class
-//     (SPRAY_ML: LOW 30 mL ... EXTREME 150 mL); another volume follows while the fire is still there.
+//     (SPRAY_ML: LOW 30 mL ... EXTREME 150 mL); after each volume it looks again and sprays more if needed.
 //   Fire classes: LOW green, MODERATE blue, HIGH yellow, VERY HIGH orange, EXTREME red (fireClass()).
 //   Fume sensor (MQ-2 + flame sensor): normal green, gas orange, fire red.
 //   Refill pump: starts at 30 % and fills to 95 %. Tank LED: empty red, almost empty orange, half blue,
@@ -19,6 +19,15 @@ export function buildSketch() {
 //   LCD: sprinkler and refill pump states, water level (% and mL), temperature, fire class,
 //     and the temperature before > during (peak) > after the last fire.
 //   Temperature: real-time DHT22 reading; the before / peak / after values of each fire are printed.
+//
+// What counts as a FIRE (made so a hot room or a twitchy sensor can't fake one):
+//   - FLAME: the flame sensor's DO must be LOW for at least a quarter of the time in two 0.25 s windows in a
+//     row (0.5 s), read only while both pumps are off and quiet (a running pump pulls DO LOW like a flame).
+//     GPIO27 uses the ESP32's pull-up, so a loose DO wire reads "no flame".
+//   - HEAT: the temperature is 8 C above the room's own temperature (learned slowly while there is no
+//     fire), and at least 36 C. A hot room (33-35 C) is not a fire.
+// The LCD shows why: "FIRE" = flame seen, "HOT" = heat only. Top right "F..%" = how much of the last second
+// the flame sensor said "flame" (0% with no fire; if it is not 0%, turn its blue knob down or shade it).
 //
 // Works without a Serial Monitor. The MQ-2 warms up for 30 s after power-on (LCD shows WARMUP) and then
 // takes that air as clean, unless a "clean" value was saved. Switch it on in clean air.
@@ -32,7 +41,7 @@ export function buildSketch() {
 // ---- pins (match the wiring guide) ----
 #define DHT_PIN       4
 #define MQ2_PIN       34   // MQ-2 AO through the 10k/20k divider
-#define FLAME_PIN     27   // LOW = flame seen
+#define FLAME_PIN     27   // flame sensor DO: LOW = flame seen
 #define TRIG_PIN      25   // HC-SR04 TRIG
 #define ECHO_PIN      35   // HC-SR04 ECHO through the 1k/2k divider (5 V -> 3.3 V)
 #define RELAY_SPR     16   // IN1 -> sprinkler pump
@@ -61,21 +70,25 @@ const float PUMP_ML_PER_S  = 25.0;  // sprinkler pump flow: run it 10 s into a m
 // specific water volume sprayed for each fire class: none, LOW, MODERATE, HIGH, VERY HIGH, EXTREME
 const int SPRAY_ML[6] = {0, 30, 60, 90, 120, 150};  // a 520 mL tank: EXTREME uses under a third of it
 
-// ---- tuning ----
-const float FIRE_TEMP_C   = 35;     // fire class LOW from here
+// ---- fire detection ----
+const float FIRE_RISE_C   = 8;      // heat alone is a fire when it is this far above the room ...
+const float FIRE_MIN_C    = 36;     // ... and at least this hot
 const float LOUD_TEMP_C   = 45;     // fire class MODERATE from here: the buzzer beeps even without a flame
+const int FLAME_MIN_PCT   = 25;     // a 0.25 s window counts as "flame" when DO was LOW this much of the time
+const unsigned long FLAME_HOLD_MS  = 1500;    // a real flame flickers: hold it this long
+const unsigned long QUIET_MS       = 500;     // after a relay click the pump/relay noise needs this long to die down
+const unsigned long LOOK_MS        = 1300;    // pumps off to "look again" for the flame: 0.5 s settle + 0.8 s of clean readings
+// ---- gas ----
 const float GAS_RISE_V    = 0.5;    // GAS when the MQ-2 is this far above clean air (about 130 ppm) ...
 const float GAS_CLEAR_V   = 0.3;    // ... and clear again below this
+const unsigned long MQ2_WARMUP_MS  = 30000;   // a cold MQ-2 reads high: no gas alarm for the first 30 s
+// ---- tank / pumps ----
 const int REFILL_START = 30;        // % tank: refill at or below this
 const int REFILL_STOP  = 95;        // % tank: refill ends here
-const unsigned long MQ2_WARMUP_MS  = 30000;   // a cold MQ-2 reads high: no gas alarm for the first 30 s
 const unsigned long SETTLE_MS      = 5000;    // after spraying, wet sensors get 5 s to settle
 const unsigned long AFTER_MS       = 30000;   // "after the fire" temperature: 30 s after the spraying ends
 const unsigned long REFILL_MAX_MS  = 90000;   // a refill that takes longer has no water to pump: stop
 const unsigned long REFILL_WAIT_MS = 60000;   // ... and wait this long before trying again
-const unsigned long FLAME_HOLD_MS  = 1500;    // a real flame flickers: hold it this long
-const unsigned long QUIET_MS       = 500;     // after a relay click the pump/relay noise needs this long to die down
-const unsigned long LOOK_MS        = 1300;    // pumps off to "look again" for the flame: 0.5 s settle + 0.8 s of clean readings
 // Tank measured with a ruler: sensor tip (mesh face) 15.0 cm above the inside floor (measured 14.8-15.2), tank 13.3 cm tall, full = 11.5 cm of water.
 const float TANK_EMPTY_CM = 15.0; // sensor to the tank floor (tank empty)
 const float TANK_FULL_CM  = 3.5;  // sensor to the water when full: 15.0 - 11.5. Already calibrated, no need to type empty / full
@@ -85,24 +98,41 @@ DHT dht(DHT_PIN, DHT22);
 LiquidCrystal_I2C lcd(0x27, 20, 4);
 Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40, Wire1);  // servo shield on its own I2C bus (Wire1), the LCD keeps 21/22
 
-// ---- readings ----
+// ---- temperature ----
 float temperature = 28;
 float humidity = 60;
 float rawTemp = 28;
+bool haveTemp = false;           // a DHT22 reading has arrived
+float roomTemp = 28;             // the room's own temperature, learned while there is no fire
+bool hot = false;                // fire by heat alone (with hysteresis)
+
+// ---- flame ----
 bool flame = false;
 unsigned long lastFlameSeen = 0;
-int flameLow = 0;                // LOW readings of the flame sensor in this 0.25 s window (pumps off)
+int flameLow = 0;                // LOW readings in this 0.25 s window (pumps off and quiet)
+int flameReads = 0;              // all readings in this window (pumps off and quiet)
 int noisyLow = 0;                // LOW readings while a pump runs: pump noise, or a real flame (look again to know)
+int flameWindows = 0;            // "flame" windows in a row
+int flamePct = 0;                // % of the last second the flame sensor said "flame" (shown on the LCD)
+int pctLow[4] = {0, 0, 0, 0};    // the last four windows, for flamePct
+int pctAll[4] = {0, 0, 0, 0};
+int pctAt = 0;
 unsigned long lookUntil = 0;     // pumps stay off until then, so the flame sensor can be read without pump noise
 bool sprayLooking = false;       // a spray volume ended: decide after the look whether the fire is still there
 unsigned long nextRefillLook = 0; // after a look found only pump noise, keep refilling 10 s before looking again
 bool noiseTold = false;          // the "fit diodes" tip was printed
+int bootPct = 0;                 // flame-sensor check during start-up: % of the time it said "flame"
+unsigned long bootWarnUntil = 0; // show the start-up warning on the LCD until then (the code keeps working)
+
+// ---- gas ----
 float gasV = 0;                  // MQ-2 output voltage (before the divider)
 bool mq2Ready = false;           // warmed up (or a saved clean-air value)
 bool mq2Saved = false;           // clean-air value saved with: clean
 bool gas = false;
 int gasHits = 0;
 int gasPpm = 0;
+
+// ---- tank ----
 int tankPct = 0;
 float lastDistCm = -1;
 
@@ -123,7 +153,6 @@ bool inFire = false;
 float tBefore = 28;
 float tPeak = 28;
 float tAfter = 0;
-float calmTemp = 28;             // last temperature with no fire: the "before" value
 int fireMaxClass = 0;
 float fireMl = 0;                // water sprayed for this fire
 unsigned long fireOutAt = 0;     // when the spraying for the last fire ended (0 = none pending)
@@ -267,9 +296,15 @@ float measureCm() {
   return n > 0 ? cmSum / n : -1;
 }
 
-// 0 none, 1 low, 2 moderate, 3 high, 4 very high, 5 extreme
+// Heat alone is a fire 8 C above the room (and at least 36 C); it ends 2 C below that again.
+float heatLimit() {
+  float lim = roomTemp + FIRE_RISE_C;
+  return lim < FIRE_MIN_C ? FIRE_MIN_C : lim;
+}
+
+// 0 none, 1 low, 2 moderate, 3 high, 4 very high, 5 extreme (classes by temperature once there is a fire)
 int fireClass() {
-  if (!flame && temperature < FIRE_TEMP_C) return 0;
+  if (!flame && !hot) return 0;
   if (temperature >= 75) return 5;
   if (temperature >= 65) return 4;
   if (temperature >= 55) return 3;
@@ -299,6 +334,7 @@ void handleSerial() {
     if (sp < 0 || ref < -20 || ref > 80) { Serial.println("Type: temp 29.5  (what your reference thermometer reads)"); return; }
     tempOffset = ref - rawTemp;
     temperature = rawTemp + tempOffset;
+    roomTemp = temperature;
     prefs.putFloat("tempOffset", tempOffset);
     Serial.printf("Saved: DHT22 read %.1f C, thermometer %.1f C -> offset %.1f C\n", rawTemp, ref, tempOffset);
   } else if (cmd.indexOf("clean") >= 0) {
@@ -372,12 +408,25 @@ void setup() {
   pcaResync();                    // all LEDs off
 
   lcd.setCursor(0, 0);
-  lcd.print("Fire Guard v2.0");
+  lcd.print("Fire Guard v3.0");
   lcd.setCursor(0, 1);
-  lcd.print("Warming up...");
+  lcd.print("Checking sensors...");
   Serial.println("Fire Guard ready");
   printCalibration();
-  delay(1500);
+
+  // Start-up check of the flame sensor (1 s, pumps off). With no fire it should NOT say "flame". If it does, the
+  // LCD says so for 8 s while the sketch already runs normally (a real fire is still handled straight away).
+  int bootLow = 0;
+  int bootReads = 0;
+  unsigned long t0 = millis();
+  while (millis() - t0 < 1000) { bootReads++; if (digitalRead(FLAME_PIN) == LOW) bootLow++; delay(2); }
+  bootPct = bootReads > 0 ? bootLow * 100 / bootReads : 0;
+  if (bootPct >= 10) {
+    bootWarnUntil = millis() + 8000;
+    Serial.printf("CHECK: at start-up the flame sensor says FLAME %d%% of the time. If there is no fire, turn its blue knob down until its LED is off, and keep sunlight, lamps and the red LEDs away from it.\n", bootPct);
+  } else {
+    Serial.println("CHECK: flame sensor quiet at start-up (good)");
+  }
   lcd.clear();
   lastResync = millis();
 }
@@ -391,13 +440,20 @@ void loop() {
   // Flame: read on every pass, but TRUST it only while both pumps are off and quiet. A running pump (and every
   // relay click) puts noise on the wires that pulls the flame sensor's DO LOW, exactly like a real flame.
   bool quiet = !relayOn[0] && !relayOn[1] && now - lastRelaySwitch > QUIET_MS;
-  if (digitalRead(FLAME_PIN) == LOW) { if (quiet) flameLow++; else noisyLow++; }
+  bool low = digitalRead(FLAME_PIN) == LOW;
+  if (quiet) { flameReads++; if (low) flameLow++; }
+  else if (low) noisyLow++;
 
   if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
     lastDht = now;
     float t = dht.readTemperature();
     float h = dht.readHumidity();
-    if (!isnan(t)) rawTemp = t;         // pump noise spoils the odd read: keep the last good value
+    if (!isnan(t)) {                    // pump noise spoils the odd read: keep the last good value
+      rawTemp = t;
+      if (!haveTemp) { haveTemp = true; roomTemp = t + tempOffset; }
+      // learn the room temperature slowly, only while nothing is going on (a fire must not raise it)
+      else if (!inFire && !hot && !flame && !sprinkler && !sprayLooking) roomTemp += (t + tempOffset - roomTemp) * 0.02;
+    }
     if (!isnan(h)) humidity = h;
   }
   temperature = rawTemp + tempOffset;
@@ -406,21 +462,37 @@ void loop() {
   unsigned long dt = now - lastFast;
   lastFast = now;
 
-  // ---- flame: 3+ LOW readings in a quiet 0.25 s window = a flame (one noise spike isn't) ----
-  // While a pump runs, "flame" keeps its last quiet value: the pump's noise can never start or keep a fire going.
+  // ---- flame: two windows in a row with DO LOW at least 25 % of the time (0.5 s) = a flame ----
   bool looking = now < lookUntil;
-  if (quiet && flameLow >= 3) lastFlameSeen = now;
+  pctLow[pctAt] = flameLow; pctAll[pctAt] = flameReads; pctAt = (pctAt + 1) % 4;
+  int sumLow = 0;
+  int sumAll = 0;
+  for (int i = 0; i < 4; i++) { sumLow += pctLow[i]; sumAll += pctAll[i]; }
+  if (sumAll > 0) flamePct = sumLow * 100 / sumAll;
+  bool window = flameReads >= 4 && flameLow * 100 >= flameReads * FLAME_MIN_PCT;
+  if (quiet) {
+    flameWindows = window ? flameWindows + 1 : 0;
+    if (flameWindows >= 2) lastFlameSeen = now;
+  }
+  // While a pump runs, "flame" keeps its last quiet value: the pump's noise can never start or keep a fire going.
   if (quiet && !looking) flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
   bool suspect = noisyLow >= 3;         // the flame sensor reacted while a pump ran
   flameLow = 0;
+  flameReads = 0;
   noisyLow = 0;
+
+  // ---- heat: 8 C above the room (at least 36 C), 2 C hysteresis ----
+  if (haveTemp) {
+    if (!hot && temperature >= heatLimit()) hot = true;
+    else if (hot && temperature < heatLimit() - 2) hot = false;
+  }
 
   updateGas(now);
   tankPct = readTankPercent();
 
-  // ---- sprinkler: a specific volume for the fire class, again while the fire is still there ----
+  // ---- sprinkler: a specific volume for the fire class, then look again ----
   int cls = fireClass();
-  bool fire = flame || temperature >= (sprinkler || sprayLooking ? FIRE_TEMP_C - 2 : FIRE_TEMP_C);
+  bool fire = flame || hot;
   if (sprinkler) {
     float ml = PUMP_ML_PER_S * dt / 1000.0;
     burstDone += ml;
@@ -441,14 +513,14 @@ void loop() {
       sprinkler = true;
       burstMl = SPRAY_ML[cls];
       burstDone = 0;
-      Serial.printf("SPRINKLER: ON, fire class %d -> spraying %d mL\n", cls, burstMl);
+      Serial.printf("SPRINKLER: ON, fire class %d -> spraying %d mL (%s)\n", cls, burstMl, flame ? "flame seen" : "heat only");
     }
   }
 
   // ---- fire record: before / during / after ----
   if (fire && !inFire) {
-    inFire = true; tBefore = calmTemp; tPeak = temperature; fireMaxClass = cls; fireMl = 0; fireOutAt = 0; haveReport = false;
-    Serial.printf("FIRE: detected. Temperature before the fire: %.1f C\n", tBefore);
+    inFire = true; tBefore = roomTemp; tPeak = temperature; fireMaxClass = cls; fireMl = 0; fireOutAt = 0; haveReport = false;
+    Serial.printf("FIRE: detected (%s). Temperature before the fire: %.1f C\n", flame ? "flame" : "heat", tBefore);
   }
   if (inFire) {
     if (temperature > tPeak) tPeak = temperature;
@@ -463,11 +535,10 @@ void loop() {
     Serial.printf("FIRE REPORT: before %.1f C, during (peak) %.1f C, after %.1f C, class %d, water %d mL\n", tBefore, tPeak, tAfter, fireMaxClass, (int)fireMl);
   }
   bool settling = sprinkler || sprayLooking || (sprayEnd > 0 && now - sprayEnd < SETTLE_MS);
-  if (!fire && !settling && !inFire) calmTemp = temperature;
 
   // ---- refill pump: 30 % -> 95 %, with a safety time-out ----
   // the flame sensor reacted while the refill pump ran: pause it and look again (noise, or a real fire?)
-  // (a real fire still shows up within 10 s, and straight away through the DHT22's temperature)
+  // (a real fire still shows up within 10 s, and through the DHT22's temperature)
   if (refill && suspect && !sprinkler && !looking && now >= nextRefillLook) {
     lookUntil = now + LOOK_MS; looking = true; nextRefillLook = now + LOOK_MS + 10000;
     Serial.println("REFILL: flame sensor reacted while pumping, pausing 1.3 s to look again");
@@ -494,8 +565,8 @@ void loop() {
     pcaResync();
   }
 
-  // ---- fume state: fire = flame, or smoke with heat; gas = MQ-2 alarm ----
-  bool fumeFire = flame || (gas && temperature >= FIRE_TEMP_C);
+  // ---- fume state: fire = flame, or smoke (gas) with fire heat; gas = MQ-2 alarm ----
+  bool fumeFire = flame || (gas && hot);
 
   // ---- LEDs ----
   setRGB(RGB_SPR, sprinkler ? GREEN : BLUE);
@@ -518,11 +589,14 @@ void loop() {
   String classNames[] = {"NONE", "LOW", "MODERATE", "HIGH", "VERY HIGH", "EXTREME"};
   String tankName = tankPct <= 5 ? "EMPTY" : tankPct < 35 ? "NEAR EMPTY" : tankPct < 80 ? "HALF" : "FULL";
   int waterMl = tankPct * TANK_FULL_ML / 100;
-  lcdLine(0, String("SPR:") + (sprinkler ? "ON " : "OFF") + " REF:" + (refill ? "ON" : "OFF"));
+  int fp = flamePct > 99 ? 99 : flamePct;
+  lcdLine(0, String("SPR:") + (sprinkler ? "ON " : "OFF") + " REF:" + (refill ? "ON " : "OFF") + " F" + String(fp) + "%");
   lcdLine(1, "TANK:" + String(tankPct) + "% " + tankName);
-  String state = fumeFire ? "FIRE" : !mq2Ready ? "WARMUP" : gas ? "GAS" : "OK";
+  String state = fumeFire ? "FIRE" : hot ? "HOT" : !mq2Ready ? "WARMUP" : gas ? "GAS" : "OK";
   lcdLine(2, "T:" + String((int)round(temperature)) + "C H:" + String((int)round(humidity)) + "% " + state);
-  if (cls > 0 || sprinkler) {
+  if (now < bootWarnUntil && !sprinkler) {
+    lcdLine(3, "FLAME SENSOR ON " + String(bootPct) + "%");   // start-up check: knob down / shade it
+  } else if (cls > 0 || sprinkler) {
     lcdLine(3, "FIRE:" + classNames[cls] + (sprinkler ? " " + String(burstMl) + "mL" : ""));
   } else {
     // no fire: rotate every 4 s between the fire class, the water volume and the last fire's temperatures
@@ -535,8 +609,8 @@ void loop() {
 
   if (now - lastLog >= 2000) {
     lastLog = now;
-    Serial.printf("T=%.1fC H=%.0f%% gas=%dppm tank=%d%% water=%dmL dist=%.1fcm flame=%d spr=%d ref=%d\n",
-                  temperature, humidity, gasPpm, tankPct, waterMl, lastDistCm, flame, sprinkler, refill);
+    Serial.printf("T=%.1fC H=%.0f%% gas=%dppm tank=%d%% water=%dmL dist=%.1fcm flame=%d spr=%d ref=%d room=%.1fC flame%%=%d\n",
+                  temperature, humidity, gasPpm, tankPct, waterMl, lastDistCm, flame, sprinkler, refill, roomTemp, flamePct);
   }
 }
 `;
@@ -546,6 +620,6 @@ export const DEFAULT_SKETCH = buildSketch();
 
 // Fingerprints of every earlier default sketch (all build options). A saved copy that matches one was never
 // edited, so on load it is upgraded to the current default firmware.
-const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c']);
+const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a']);
 export const sketchHash = s => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; } return x.toString(16).padStart(8, '0'); };
 export const isOldDefault = code => OLD_DEFAULTS.has(sketchHash(code));

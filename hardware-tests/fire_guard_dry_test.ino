@@ -4,7 +4,7 @@
 //
 // What it does:
 //   - Same Team Workshop 2.30 criteria as the main sketch (see the Criteria page), with a pretend tank.
-//   - FIRE (flame seen, or the DHT22 at 35 C or more) runs ONE pump sequence:
+//   - FIRE (a steady flame, or the DHT22 8 C above the room and at least 36 C) runs ONE pump sequence:
 //       sprinkler sprays the fire class's water volume (LOW 30 mL ... EXTREME 150 mL, at 25 mL/s; with no
 //       water the pump runs at most 3 s) -> pretend tank drops to 30 % -> refill 3 s -> pretend tank 96 %.
 //   - LCD: pump states, tank % and mL (520 mL tank), temperature, fire class + volume, and after a fire
@@ -13,16 +13,21 @@
 //     so a DHT22 that is still warm from the flame can't start the pumps over and over.
 //   - The tank level is pretended (no container yet). Type "real" to use the HC-SR04.
 //   - Buzzer: fast beeps for a flame or a hot fire (45 C or more), slow beeps for gas.
-//     Fire class LOW (35-45 C, green fire LED) is only "warm": no beeping.
+//     Fire class LOW (heat only, under 45 C, green fire LED) is only "warm": no beeping.
+//   - Why it thinks there is a fire, on the LCD: "FIRE" = flame seen, "HOT" = heat only. Top right "F..%" =
+//     how much of the last second the flame sensor said "flame": 0% with no fire. If it is not 0%, turn the
+//     flame sensor's blue knob down until its LED is off, and keep sunlight, lamps and the red LEDs away.
+//     At power-on the LCD warns if the flame sensor already says "flame".
 //   - MQ-2: warms up for 30 s after power-on (LCD shows WARMUP, no gas alarm). Then the air at that
 //     moment becomes "clean" by itself. GAS = the MQ-2 voltage rises 0.5 V above clean air for 0.75 s;
 //     it clears again below +0.3 V. The LCD shows the MQ-2 voltage. So switch it on in clean air.
 //
 // Made to survive pump and relay noise:
-//   - Flame: the sensor is read thousands of times a second, and a flame only counts when its signal is
-//     LOW several times within 0.25 s, so a single noise spike is ignored. While a pump runs (and 0.5 s
-//     after every relay click) it is not trusted at all: pump noise pulls it LOW like a flame. A real flame
-//     flickers, so it is held for 1.5 s.
+//   - Flame: the sensor is read thousands of times a second, and a flame only counts when its DO is LOW
+//     a quarter of the time in two 0.25 s windows in a row, so noise spikes are ignored. While a pump runs
+//     (and 0.5 s after every relay click) it is not trusted at all: pump noise pulls it LOW like a flame.
+//     A real flame flickers, so it is held for 1.5 s. GPIO27 has the pull-up on: a loose wire = no flame.
+//   - Heat: the room's own temperature is learned slowly, so a hot room (33-35 C) is not a fire.
 //   - Gas: 16 readings averaged; the gas reading is held while a pump runs and for 2 s after.
 //   - The LED board (PCA9685) is set up again every 10 s and after every relay click: noise can scramble
 //     its settings and turn every LED white. The LCD is re-synced the same way.
@@ -73,7 +78,9 @@ const int ORANGE[3] = {255, 15, 0};   // red + a touch of green
 const int RED[3]    = {255, 0, 0};
 
 // ---- tuning ----
-const float FIRE_TEMP_C   = 35;     // fire class LOW from here (also starts the pump sequence)
+const float FIRE_RISE_C   = 8;      // heat alone is a fire when it is this far above the room ...
+const float FIRE_MIN_C    = 36;     // ... and at least this hot
+const int FLAME_MIN_PCT   = 25;     // a 0.25 s window counts as "flame" when DO was LOW this much of the time
 const float LOUD_TEMP_C   = 45;     // fire class MODERATE from here: the buzzer beeps even without a flame
 const float GAS_RISE_V    = 0.5;    // GAS when the MQ-2 is this far above clean air ...
 const float GAS_CLEAR_V   = 0.3;    // ... and clear again below this
@@ -114,9 +121,20 @@ float humidity = 60;
 float rawTemp = 28;
 float testHeat = 0;              // added to the temperature for testing: heat 30
 int dhtFails = 0;                // DHT22 reads in a row with no answer
+bool haveTemp = false;           // a DHT22 reading has arrived
+float roomTemp = 28;             // the room's own temperature, learned while there is no fire
+bool hot = false;                // fire by heat alone (with hysteresis)
 bool flame = false;
 unsigned long lastFlameSeen = 0;
-int flameLow = 0;                // LOW readings of the flame sensor in this 0.25 s window
+int flameLow = 0;                // LOW readings of the flame sensor in this 0.25 s window (pumps off)
+int flameReads = 0;              // all readings in this window (pumps off)
+int flameWindows = 0;            // "flame" windows in a row
+int flamePct = 0;                // % of the last second the flame sensor said "flame" (LCD)
+int pctLow[4] = {0, 0, 0, 0};
+int pctAll[4] = {0, 0, 0, 0};
+int pctAt = 0;
+int bootPct = 0;                 // flame-sensor check during start-up: % of the time it said "flame"
+unsigned long bootWarnUntil = 0; // show the start-up warning on the LCD until then (the code keeps working)
 float gasV = 0;                  // MQ-2 output voltage (before the divider)
 float gasCleanV = 0;             // MQ-2 voltage in clean air
 bool mq2Ready = false;           // warm-up done
@@ -136,7 +154,6 @@ bool inFire = false;
 float tBefore = 28;
 float tPeak = 28;
 float tAfter = 0;
-float calmTemp = 28;
 int fireMaxClass = 0;
 unsigned long fireOutAt = 0;
 bool haveReport = false;
@@ -283,9 +300,15 @@ float measureCm() {   // average 10 readings for calibration
   return n > 0 ? sum / n : -1;
 }
 
-// 0 none, 1 low, 2 moderate, 3 high, 4 very high, 5 extreme
+// Heat alone is a fire 8 C above the room (and at least 36 C); it ends 2 C below that again.
+float heatLimit() {
+  float lim = roomTemp + FIRE_RISE_C;
+  return lim < FIRE_MIN_C ? FIRE_MIN_C : lim;
+}
+
+// 0 none, 1 low, 2 moderate, 3 high, 4 very high, 5 extreme (classes by temperature once there is a fire)
 int fireClass() {
-  if (!flame && temperature < FIRE_TEMP_C) return 0;
+  if (!flame && !hot) return 0;
   if (temperature >= 75) return 5;
   if (temperature >= 65) return 4;
   if (temperature >= 55) return 3;
@@ -302,9 +325,9 @@ void printCalibration() {
 }
 
 void printStatus() {
-  Serial.printf("T=%.1fC H=%.0f%% gas=%.2fV (+%.2f, %dppm)%s tank=%d%%%s dist=%.1fcm flame=%d spr=%d ref=%d\n",
-                temperature, humidity, gasV, gasV - gasCleanV, gasPpm(), gas ? " GAS" : "",
-                tankPct, fakeTank ? " (pretend)" : "", lastDistCm, flame, sprinkler, refill);
+  Serial.printf("T=%.1fC (room %.1fC%s) H=%.0f%% gas=%.2fV (+%.2f, %dppm)%s tank=%d%%%s dist=%.1fcm flame=%d (%d%%) spr=%d ref=%d\n",
+                temperature, roomTemp, hot ? " HOT" : "", humidity, gasV, gasV - gasCleanV, gasPpm(), gas ? " GAS" : "",
+                tankPct, fakeTank ? " (pretend)" : "", lastDistCm, flame, flamePct, sprinkler, refill);
 }
 
 void handleSerial() {
@@ -338,6 +361,7 @@ void handleSerial() {
     if (sp < 0 || ref < -20 || ref > 80) { Serial.println("Type: temp 29.5  (what your reference thermometer reads)"); return; }
     tempOffset = ref - rawTemp;
     temperature = rawTemp + tempOffset + testHeat;
+    roomTemp = rawTemp + tempOffset;
     prefs.putFloat("tempOffset", tempOffset);
     Serial.printf("Saved: DHT22 read %.1f C, thermometer %.1f C -> offset %.1f C\n", rawTemp, ref, tempOffset);
   } else if (cmd.startsWith("clean")) {
@@ -413,7 +437,20 @@ void setup() {
   Serial.println("TEST: started because of: " + why);
   if (rr == ESP_RST_BROWNOUT) Serial.println("TEST: BROWNOUT = the 5 V dropped too low. Power the ESP32 from a 5 V 2 A charger or power bank, pumps from their own battery.");
   printCalibration();
-  delay(1500);
+
+  // Start-up check of the flame sensor, while the banner shows (1.5 s, pumps off). With no fire it should NOT
+  // say "flame". If it does, the LCD says so for 8 s while the sketch already runs normally.
+  int bootLow = 0;
+  int bootReads = 0;
+  unsigned long t0 = millis();
+  while (millis() - t0 < 1500) { bootReads++; if (digitalRead(FLAME_PIN) == LOW) bootLow++; delay(2); }
+  bootPct = bootReads > 0 ? bootLow * 100 / bootReads : 0;
+  if (bootPct >= 10) {
+    bootWarnUntil = millis() + 8000;
+    Serial.printf("CHECK: at start-up the flame sensor says FLAME %d%% of the time. If there is no fire, turn its blue knob down until its LED is off, and keep sunlight, lamps and the red LEDs away from it.\n", bootPct);
+  } else {
+    Serial.println("CHECK: flame sensor quiet at start-up (good)");
+  }
   lcd.clear();
   lastResync = millis();
 }
@@ -427,13 +464,18 @@ void loop() {
   // Flame: read on every pass, but TRUST it only while both pumps are off and quiet. A running pump (and every
   // relay click) puts noise on the wires that pulls the flame sensor's DO LOW, exactly like a real flame.
   bool quiet = !relayOn[0] && !relayOn[1] && now - lastRelaySwitch > QUIET_MS;
-  if (quiet && digitalRead(FLAME_PIN) == LOW) flameLow++;
+  if (quiet) { flameReads++; if (digitalRead(FLAME_PIN) == LOW) flameLow++; }
 
   if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
     lastDht = now;
     float t = dht.readTemperature();
     float h = dht.readHumidity();
-    if (!isnan(t)) { rawTemp = t; dhtFails = 0; }
+    if (!isnan(t)) {
+      rawTemp = t; dhtFails = 0;
+      if (!haveTemp) { haveTemp = true; roomTemp = t + tempOffset; }
+      // learn the room temperature slowly, only while nothing is going on (a fire must not raise it)
+      else if (seq == SEQ_IDLE && !inFire && !hot && !flame) roomTemp += (t + tempOffset - roomTemp) * 0.02;
+    }
     else dhtFails++;                    // pump noise spoils the odd read: keep the last good value
     if (!isnan(h)) humidity = h;
     if (dhtFails == 3) Serial.println("TEST: DHT22 gives no reading. Check: GND -> GND rail, VCC -> 3V3 rail, DAT -> GPIO4.");
@@ -443,11 +485,27 @@ void loop() {
   if (now - lastFast < 250) return;
   lastFast = now;
 
-  // ---- flame: 3+ LOW readings in a quiet 0.25 s window = a flame (one noise spike isn't) ----
+  // ---- flame: two windows in a row with DO LOW at least 25 % of the time (0.5 s) = a flame ----
   // While a pump runs, "flame" keeps its last quiet value: pump noise can never start or keep a fire going.
-  if (quiet && flameLow >= 3) lastFlameSeen = now;
+  pctLow[pctAt] = flameLow; pctAll[pctAt] = flameReads; pctAt = (pctAt + 1) % 4;
+  int sumLow = 0;
+  int sumAll = 0;
+  for (int i = 0; i < 4; i++) { sumLow += pctLow[i]; sumAll += pctAll[i]; }
+  if (sumAll > 0) flamePct = sumLow * 100 / sumAll;
+  bool window = flameReads >= 4 && flameLow * 100 >= flameReads * FLAME_MIN_PCT;
+  if (quiet) {
+    flameWindows = window ? flameWindows + 1 : 0;
+    if (flameWindows >= 2) lastFlameSeen = now;
+    flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
+  }
   flameLow = 0;
-  if (quiet) flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
+  flameReads = 0;
+
+  // ---- heat: 8 C above the room (at least 36 C), 2 C hysteresis ----
+  if (haveTemp) {
+    if (!hot && temperature >= heatLimit()) hot = true;
+    else if (hot && temperature < heatLimit() - 2) hot = false;
+  }
 
   updateGas(now);
 
@@ -499,8 +557,8 @@ void loop() {
 
   // ---- fire record: before / during (peak) / after ----
   if (fire && !inFire) {
-    inFire = true; tBefore = calmTemp; tPeak = temperature; fireMaxClass = cls; fireOutAt = 0; haveReport = false;
-    Serial.printf("FIRE: detected. Temperature before the fire: %.1f C\n", tBefore);
+    inFire = true; tBefore = roomTemp; tPeak = temperature; fireMaxClass = cls; fireOutAt = 0; haveReport = false;
+    Serial.printf("FIRE: detected (%s). Temperature before the fire: %.1f C\n", flame ? "flame" : "heat", tBefore);
   }
   if (inFire) {
     if (temperature > tPeak) tPeak = temperature;
@@ -514,7 +572,6 @@ void loop() {
     tAfter = temperature; fireOutAt = 0; haveReport = true;
     Serial.printf("FIRE REPORT: before %.1f C, during (peak) %.1f C, after %.1f C, class %d, water %d mL\n", tBefore, tPeak, tAfter, fireMaxClass, sprayMl);
   }
-  if (!fire && seq == SEQ_IDLE && !inFire) calmTemp = temperature;
 
   // the fire class shown doesn't drop while the pumps run (wet sensors read low)
   if (seq == SEQ_SPRAY || seq == SEQ_REFILL) { if (cls > heldClass) heldClass = cls; cls = heldClass; }
@@ -538,7 +595,7 @@ void loop() {
   else if (cls == 3) setRGB(RGB_FIRE, YELLOW);
   else if (cls == 4) setRGB(RGB_FIRE, ORANGE);
   else setRGB(RGB_FIRE, RED);
-  bool fumeFire = flame || (gas && temperature >= FIRE_TEMP_C);   // fire = flame, or smoke with heat
+  bool fumeFire = flame || (gas && hot);   // fire = flame, or smoke (gas) with fire heat
   setRGB(RGB_FUME, fumeFire ? RED : gas ? ORANGE : GREEN);
 
   // ---- buzzer: fast for a flame or a hot fire, slow for gas, quiet for "just warm" ----
@@ -548,16 +605,20 @@ void loop() {
   // ---- LCD ----
   String classNames[] = {"NONE", "LOW", "MODERATE", "HIGH", "VERY HIGH", "EXTREME"};
   String tankName = tankPct <= 5 ? "EMPTY" : tankPct < 35 ? "NEAR EMPTY" : tankPct < 80 ? "HALF" : "FULL";
-  lcdLine(0, String("SPR:") + (sprinkler ? "ON " : "OFF") + " REF:" + (refill ? "ON " : "OFF") + " TEST");
+  int fp = flamePct > 99 ? 99 : flamePct;
+  lcdLine(0, String("SPR:") + (sprinkler ? "ON " : "OFF") + " REF:" + (refill ? "ON " : "OFF") + " F" + String(fp) + "%");
   lcdLine(1, "TANK:" + String(tankPct) + "% " + tankName + (fakeTank ? "*" : ""));
   String th = dhtFails >= 3 ? String("T:?? DHT22 ERR") : "T:" + String((int)round(temperature)) + "C H:" + String((int)round(humidity)) + "%";
   String state;
   if (fumeFire) state = "FIRE";
+  else if (hot) state = "HOT";
   else if (!mq2Ready) state = "WARMUP";
   else state = String(gas ? "GAS " : "OK ") + String(gasV, 1) + "V";
   lcdLine(2, th + " " + state);
   int waterMl = tankPct * TANK_FULL_ML / 100;
-  if (cls > 0 || sprinkler) {
+  if (now < bootWarnUntil && !sprinkler) {
+    lcdLine(3, "FLAME SENSOR ON " + String(bootPct) + "%");   // start-up check: knob down / shade it
+  } else if (cls > 0 || sprinkler) {
     lcdLine(3, "FIRE:" + classNames[cls] + (sprinkler ? " " + String(sprayMl) + "mL" : ""));
   } else {
     // no fire: rotate every 4 s between the fire class, the water volume and the last fire's temperatures

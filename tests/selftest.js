@@ -109,7 +109,7 @@ export async function run(only = SECTIONS) {
       const cls = litIn('FIRE');
       ok('Fire: exactly one fire-class LED lit', cls.length === 1, cls);
       ok('Fire: LCD shows a fire class', /^FIRE:(LOW|MODERATE|HIGH|VERY HIGH|EXTREME)/.test(lcd()[3]), lcd()[3]);
-      ok('Fire: water is being sprayed', fg.world.sprayL > 0, fg.world.sprayL.toFixed(2) + ' L');
+      ok('Fire: water is being sprayed', fg.world.totalSprayL > 0, fg.world.totalSprayL.toFixed(2) + ' L');
       ok('Fire: phase is "during"', fg.world.phase === 'during');
       await sim(40000);
       ok('Fire is put out by the sprinkler', !fg.world.fire, `hp ${fg.world.hp.toFixed(1)}`);
@@ -142,14 +142,14 @@ export async function run(only = SECTIONS) {
       fg.world.tank = 1; await sim(600);
       ok('Empty tank: tank LED red', litIn('TANK').join() === 'Red', `${Math.round(fg.world.tank)}% ${litIn('TANK')}`);
       // wet sensors: a short flare must not make the sprinkler chatter, and the fire class holds while things are wet
-      fg.world.tank = 80; fg.world.temp = 50; await sim(2500);
-      ok('Hot room: sprinkler starts', out().sprPump);
+      fg.world.tank = 80; const sprayed0 = fg.world.totalSprayL; let hotStart = false;
+      for (let i = 0; i < 14 && !hotStart; i++) { fg.world.temp = 50; await sim(250); if (out().sprPump) hotStart = true; }
+      ok('Hot room (50 °C, 22 °C above the room): sprinkler starts', hotStart);
       const clsHot = litIn('FIRE').join();
       fg.world.temp = 28; await sim(1200);
-      ok('Sprinkler keeps running its minimum 5 s', out().sprPump);
       ok('Fire class held while spraying', litIn('FIRE').join() === clsHot && clsHot !== '', `${clsHot} → ${litIn('FIRE')}`);
-      await sim(5000);
-      ok('Sprinkler stops after the minimum time', !out().sprPump);
+      let idle = 0; for (let i = 0; i < 80 && idle < 8; i++) { await sim(250); idle = out().sprPump ? 0 : idle + 1; }  // 2 s with the pump off = done
+      ok('Sprinkler sprays its whole volume (≥ 60 mL for MODERATE), then stops', idle >= 8 && fg.world.totalSprayL - sprayed0 >= 0.055, ((fg.world.totalSprayL - sprayed0) * 1000).toFixed(0) + ' mL');
       ok('Fire class still held while the sensors settle', litIn('FIRE').join() === clsHot, litIn('FIRE'));
       await sim(6000);
       ok('Fire class clears once settled', litIn('FIRE').length === 0, litIn('FIRE'));
@@ -183,8 +183,9 @@ export async function run(only = SECTIONS) {
       ok('Compiles and runs with no [sim] warnings', r.state === 'running' && !/\[sim\]/.test(r.serial), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
       ok('Idle: sprinkler blue, fume green, fire off', /^Blue/.test(ind()[0]) && /^Green/.test(ind()[4]) && /^off/.test(ind()[3]), ind());
       ok('LED indicator panel text matches', /Sprinkler pump\s*Blue · standby/.test($('leds').innerText), $('leds').innerText.replace(/\n/g, ' '));
-      fg.world.intensity = 80; fg.world.ignite(); await sim(8000);
-      ok('Fire: sprinkler green, fume red, fire class lit', /^Green/.test(ind()[0]) && /^Red/.test(ind()[4]) && !/^off/.test(ind()[3]), ind());
+      fg.world.intensity = 80; fg.world.ignite(); await sim(6000);
+      { let seenAll = false, last = []; for (let i = 0; i < 30 && !seenAll; i++) { await sim(100); last = ind(); seenAll = /^Green/.test(last[0]) && /^Red/.test(last[4]) && !/^off/.test(last[3]); }  // not during a 1.3 s look-again pause
+        ok('Fire: sprinkler green, fume red, fire class lit', seenAll, last); }
       const seen = new Set(); fg.world.extinguish(); fg.world.temp = 80; for (let i = 0; i < 40; i++) { await sim(500); seen.add(ind()[3].split(' ')[0]); }
       ok('Fire class shows orange/yellow as real mixed colours while cooling', seen.has('Orange') || seen.has('Yellow'), [...seen]);
       fg.world.reset(); await sim(2500);

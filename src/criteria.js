@@ -22,9 +22,9 @@ export const GROUPS = [
     ['D7', 'Job roles assigned to each team member', 'Fill in your team\'s roles (not something the code can check).', false],
   ]],
   ['Sprinkler pump and fire classes', [
-    ['S1', 'A motor turns the sprinkler water pump ON when fire is detected and OFF again', 'Flame or 35 °C+ → relay K1 → sprinkler pump; it stops once the fire is gone.', true],
+    ['S1', 'A motor turns the sprinkler water pump ON when fire is detected and OFF again', 'A steady flame (0.5 s) or heat 8 °C above the learned room temperature (at least 36 °C) → relay K1 → sprinkler pump; it stops once the fire is gone. A hot room alone is not a fire.', true],
     ['S2', 'The sprinkler diffuses a specific water volume', 'Each fire class sprays its own volume: LOW 30, MODERATE 60, HIGH 90, VERY HIGH 120, EXTREME 150 mL (25 mL/s), repeated while the fire is still there. The dry test sprays at most 3 s.', true],
-    ['S3', 'Fire classes: Low (green), Moderate (blue), High (yellow), Very High (orange), Extreme (red)', 'Fire-class LED and LCD from the fire intensity (temperature): 35 / 45 / 55 / 65 / 75 °C.', true],
+    ['S3', 'Fire classes: Low (green), Moderate (blue), High (yellow), Very High (orange), Extreme (red)', 'Fire-class LED and LCD from the fire intensity (temperature): LOW once there is a fire, then 45 / 55 / 65 / 75 °C.', true],
   ]],
   ['Fume sensor', [
     ['F1', 'Fume sensor: structure and environs state, normal (green)', 'MQ-2 in clean air → fume LED green, LCD "OK".', true],
@@ -137,7 +137,7 @@ export async function runChecks(fg, progress = () => { }) {
     mark('S1', 'main', !W.fire && offOk, 'fire out, pump off');
     const tot = /OFF, (\d+) mL sprayed/.exec(serial());
     mark('S2', 'main', tot && Math.abs(+tot[1] - W.totalSprayL * 1000) <= 0.15 * +tot[1] + 10, tot ? `${tot[1]} mL counted, ${(W.totalSprayL * 1000).toFixed(0)} mL measured` : 'no total');
-    const rep = await until(() => /FIRE REPORT: before [\d.]+ C, during \(peak\) [\d.]+ C, after [\d.]+ C/.test(serial()), 40000);
+    const rep = await until(() => /FIRE REPORT: before [\d.]+ C, during \(peak\) [\d.]+ C, after [\d.]+ C/.test(serial()), 90000);
     const repLine = (serial().match(/FIRE REPORT:[^\n]*/) || [''])[0];
     const lcdRep = await until(() => /^T:\d+>\d+>\d+C \d+mL/.test(lcd()[3]), 13000);
     mark('T4', 'main', rep && lcdRep, repLine + ' | LCD ' + lcd()[3]);
@@ -201,7 +201,7 @@ export async function runChecks(fg, progress = () => { }) {
     mark('T2', 'test', dpeak > 40, `peak ${dpeak.toFixed(1)} °C`);
     W.extinguish(); const doff = await until(() => !out().sprPump && !out().refPump, 8000);
     mark('S1', 'test', doff, 'pumps off after the sequence');
-    const drep = await until(() => /FIRE REPORT: before [\d.]+ C, during \(peak\) [\d.]+ C, after [\d.]+ C/.test(serial()), 45000);
+    const drep = await until(() => /FIRE REPORT: before [\d.]+ C, during \(peak\) [\d.]+ C, after [\d.]+ C/.test(serial()), 90000);
     const dlcdRep = await until(() => /^T:\d+>\d+>\d+C \d+mL/.test(lcd()[3]), 13000);
     mark('T4', 'test', drep && dlcdRep, (serial().match(/FIRE REPORT:[^\n]*/) || [''])[0] + ' | LCD ' + lcd()[3]);
     progress('Dry test: gas');
