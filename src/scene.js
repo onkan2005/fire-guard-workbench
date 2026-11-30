@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { mat, box, cyl, shadow, canvasTex, txt, softSprite, BLACK } from './helpers.js';
+import { mat, box, cyl, shadow, canvasTex, txt, softSprite, tag, BLACK } from './helpers.js';
 import { TANK_HEIGHT_MM, TANK_FULL_MM, TANK_FACE_MM } from './world.js';
 
 export const VIEWS = {
@@ -148,14 +148,28 @@ function buildDiorama(scene) {
   for (const c of [refillCurve, sprCurve]) g.add(shadow(new THREE.Mesh(new THREE.TubeGeometry(c, 80, 2.2, 10), tubeMat)));
   const pulses = curve => Array.from({ length: 9 }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 8), new THREE.MeshBasicMaterial({ color: '#58b7ff' })); m.visible = false; g.add(m); return m; });
   const flowR = pulses(), flowS = pulses();
-  // air holes (siphon breakers) at each tube's highest point over its own water: shown when fitted (Faults panel)
-  const holeAt = { S: V(T.x - 12, Y0 + T.h + 10, T.z + 12), R: V(B.x + 20, 105, -300) };
-  const holes = {}, squirts = {};
+  // ---- air holes (siphon breakers), shown when fitted (Faults panel) ----
+  // Each sits at its tube's highest point that is still right above its own water (tank / water source), on the
+  // top of the tube: a dark 1 mm opening (drawn bigger so you can see it) with a label.
+  const topOver = (curve, inside) => { let best = null; for (let i = 0; i <= 400; i++) { const u = i / 400, p = curve.getPointAt(u); if (inside(p) && (!best || p.y > best.p.y)) best = { u, p }; } return best; };
+  const holeSpot = {
+    S: { curve: sprCurve, ...topOver(sprCurve, p => Math.hypot(p.x - T.x, p.z - T.z) < T.r - 6), waterY: w => Y0 + 3 + FULL * w.tank / 100 },
+    R: { curve: refillCurve, ...topOver(refillCurve, p => Math.abs(p.x - B.x) < B.w / 2 - 8 && Math.abs(p.z - B.z) < B.d / 2 - 8), waterY: () => Y0 + 37 },
+  };
+  const NJ = 26, NB = 12;
   for (const k of ['S', 'R']) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.1, 0.9, 8, 20), mat('#1b2430')); ring.position.copy(holeAt[k]); ring.rotation.x = Math.PI / 2; ring.visible = false; g.add(ring); holes[k] = ring;
-    const geo = new THREE.BufferGeometry(); const pos = new Float32Array(16 * 3); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#7cc8ff', size: 1.8, transparent: true, depthWrite: false })); pts.frustumCulled = false; pts.visible = false; g.add(pts);
-    squirts[k] = { pts, pos, ph: Array.from({ length: 16 }, (_, i) => i / 16), dir: Array.from({ length: 16 }, () => Math.random() * Math.PI * 2) };
+    const h = holeSpot[k], t = h.curve.getTangentAt(h.u), up = V(0, 1, 0);
+    h.n = up.clone().addScaledVector(t, -up.dot(t)); if (h.n.lengthSq() < 1e-4) h.n.set(1, 0, 0); h.n.normalize();  // "top" of the tube there
+    h.c = h.p.clone().addScaledVector(h.n, 2.25);                                                                     // on the tube's surface
+    const grp = new THREE.Group(); grp.visible = false; g.add(grp); h.grp = grp;
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(1.25, 24), new THREE.MeshBasicMaterial({ color: '#05080b' }));
+    const lip = new THREE.Mesh(new THREE.RingGeometry(1.25, 1.9, 24), new THREE.MeshBasicMaterial({ color: '#9fb3c2', side: THREE.DoubleSide }));
+    for (const m of [hole, lip]) { m.position.copy(h.c).addScaledVector(h.n, 0.05); m.lookAt(h.c.clone().add(h.n)); grp.add(m); }
+    const lbl = tag('AIR HOLE', 5.5, '#ffffff', 'rgba(15,20,25,.85)', '#ffb37a'); lbl.position.copy(h.c).add(V(0, 11, 0)); grp.add(lbl);
+    // the jet out of the hole while pumping, and air bubbles going in when the pump stops
+    const mk = (n, color, size) => { const geo = new THREE.BufferGeometry(); const pos = new Float32Array(n * 3).fill(-9999); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color, size, transparent: true, depthWrite: false, map: softSprite('rgba(255,255,255,1)', 'rgba(255,255,255,0)') })); pts.frustumCulled = false; pts.visible = false; g.add(pts); return { pts, pos }; };
+    h.jet = mk(NJ, '#6fc3ff', 2.2); h.jetPh = Array.from({ length: NJ }, (_, i) => i / NJ); h.jetDir = Array.from({ length: NJ }, () => Math.random() * Math.PI * 2);
+    h.air = mk(NB, '#ffffff', 2.0); h.airPh = Array.from({ length: NB }, (_, i) => i / NB); h.airDir = Array.from({ length: NB }, () => Math.random() * Math.PI * 2);
   }
 
   // house (cutaway: no front wall, see-through roof)
@@ -239,10 +253,29 @@ function buildDiorama(scene) {
     const flowing = (list, curve, on, speed) => list.forEach((m, i) => { m.visible = on; if (on) m.position.copy(curve.getPointAt((time * speed + i / list.length) % 1)); });
     // a siphon moves water slowly through the stopped pump and its tube
     flowing(flowR, refillCurve, o.refPump || w.siphoningR, o.refPump ? 0.35 : 0.1); flowing(flowS, sprCurve, w.spraying || w.siphoningS, w.spraying ? 0.45 : 0.12);
-    // air holes: a ring on the tube; while its pump runs, a tiny squirt falls back into the water below
-    for (const [k, on, pumping] of [['S', w.holeS, w.spraying], ['R', w.holeR, o.refPump && w.pumpPower]]) {
-      holes[k].visible = !!on; const s = squirts[k]; s.pts.visible = !!(on && pumping);
-      if (s.pts.visible) { const p0 = holeAt[k]; for (let i = 0; i < 16; i++) { s.ph[i] = (s.ph[i] + dt * 1.6) % 1; const tt = s.ph[i] * 0.55, r = 6 * tt; s.pos.set([p0.x + Math.cos(s.dir[i]) * r, p0.y + 3 + 14 * tt - 60 * tt * tt, p0.z + Math.sin(s.dir[i]) * r], i * 3); } s.pts.geometry.attributes.position.needsUpdate = true; }
+    // air holes: while the pump runs a thin jet squirts out and falls back into the water below;
+    // when the pump stops, air is pulled in through the hole and the water in the tube falls back (the siphon breaks)
+    for (const [k, on, pumping, primed] of [['S', w.holeS, w.spraying, w.primedS], ['R', w.holeR, o.refPump && w.pumpPower, w.primedR]]) {
+      const h = holeSpot[k]; h.grp.visible = !!on;
+      h.jet.pts.visible = !!(on && pumping);
+      if (h.jet.pts.visible) {
+        const wy = h.waterY(w);
+        for (let i = 0; i < NJ; i++) {
+          h.jetPh[i] = (h.jetPh[i] + dt * 0.9) % 1; const tt = h.jetPh[i] * 1.3, sp = 2.2 + (i % 3);
+          const y = h.c.y + h.n.y * 14 * tt - 45 * tt * tt;
+          const x = h.c.x + h.n.x * 14 * tt + Math.cos(h.jetDir[i]) * sp * tt, z = h.c.z + h.n.z * 14 * tt + Math.sin(h.jetDir[i]) * sp * tt;
+          h.jet.pos.set(y < wy ? [0, -9999, 0] : [x, y, z], i * 3);
+        }
+        h.jet.pts.geometry.attributes.position.needsUpdate = true;
+      }
+      const breaking = !!(on && !pumping && primed > 0 && primed < 1e8);
+      h.air.pts.visible = breaking;
+      if (breaking) {
+        for (let i = 0; i < NB; i++) { h.airPh[i] = (h.airPh[i] + dt * 2.2) % 1; const f = 1 - h.airPh[i], r = 1 + 7 * f; h.air.pos.set([h.c.x + Math.cos(h.airDir[i]) * r * 0.6 + h.n.x * r, h.c.y + h.n.y * r, h.c.z + Math.sin(h.airDir[i]) * r * 0.6 + h.n.z * r], i * 3); }
+        h.air.pts.geometry.attributes.position.needsUpdate = true;
+        // the water in the tube falls back to the pump
+        flowS.forEach((m, i) => { if (k !== 'S') return; m.visible = true; m.position.copy(h.curve.getPointAt(Math.max(0, h.u * (1 - ((time * 0.9 + i / flowS.length) % 1))))); });
+      }
     }
     // sprinkler drops: a downward cone over the fire, clear of the walls and the sensors
     if (w.siphoningS) { acc += 30 * dt; while (acc >= 1) { acc--; const i = dOn.indexOf(0); if (i < 0) break; dOn[i] = 1; dpos.set([110 + (Math.random() - 0.5) * 3, Y0 + 79, -310 + (Math.random() - 0.5) * 3], i * 3); dvel.set([(Math.random() - 0.5) * 6, -8 - Math.random() * 6, (Math.random() - 0.5) * 6], i * 3); } } // a dribble from the nozzle
@@ -266,7 +299,7 @@ function buildDiorama(scene) {
     }
     spill.material.opacity = w.overflow > 0.2 ? 0.55 : 0;
   }
-  return { group: g, update, tankAnchor: tankWall, houseAnchor: head, setLevelOption: opt => { usGroup.visible = opt === 'ultrasonic'; }, setAssembled: on => { fixtures.visible = on; }, fixtures };
+  return { group: g, update, tankAnchor: tankWall, houseAnchor: head, holeAt: { S: holeSpot.S.c, R: holeSpot.R.c }, setLevelOption: opt => { usGroup.visible = opt === 'ultrasonic'; }, setAssembled: on => { fixtures.visible = on; }, fixtures };
 }
 
 function METAL() { return mat('#c4c8cf', { metalness: 0.85, roughness: 0.3 }); }

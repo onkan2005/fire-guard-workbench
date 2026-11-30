@@ -484,7 +484,11 @@ $('faults').addEventListener('change', e => {
   const [kind, id] = k.split(':');
   if (kind === 'w') setFaultWire(FAULT_WIRES.find(f => f.id === id), e.target.checked);
   else if (kind === 'x') setFaultWire(FAULT_FIX.find(f => f.id === id), e.target.checked);
-  else { hw.faults[id] = e.target.checked; if (id === 'diodes' || id === 'noise') hw.lcd.desync = false; if (id === 'cap' || id === 'diodes' || id === 'noise') hw.evaluate(); try { localStorage.setItem(FAULTS_KEY, JSON.stringify(hw.faults)); } catch { } }
+  else {
+    hw.faults[id] = e.target.checked;
+    // ticking an air hole flies the camera to it, so you can see where it goes and what it does
+    if (e.target.checked && (id === 'holeS' || id === 'holeR') && S.dio.holeAt) { const c = S.dio.holeAt[id === 'holeS' ? 'S' : 'R']; S.flyTo(c.clone().add(new THREE.Vector3(18, 22, 55)), c.clone()); }
+    if (id === 'diodes' || id === 'noise') hw.lcd.desync = false; if (id === 'cap' || id === 'diodes' || id === 'noise') hw.evaluate(); try { localStorage.setItem(FAULTS_KEY, JSON.stringify(hw.faults)); } catch { } }
   renderFaults();
 });
 $('faults').addEventListener('click', async e => {
