@@ -141,6 +141,7 @@ function makeApi(rt) {
     end() { }
     _get(k, d) { const v = this.ns && nvs.data[this.ns][k]; return v === undefined ? d : v; }
     _put(k, v) { if (!this.ns) return 0; nvs.data[this.ns][k] = v; nvs.save(); return 4; }
+    isKey(k) { return !!this.ns && nvs.data[this.ns][k] !== undefined; }
     getFloat(k, d = 0) { return this._get(k, d); } putFloat(k, v) { return this._put(k, +v); }
     getDouble(k, d = 0) { return this._get(k, d); } putDouble(k, v) { return this._put(k, +v); }
     getInt(k, d = 0) { return this._get(k, d); } putInt(k, v) { return this._put(k, Math.trunc(v)); }

@@ -19,7 +19,7 @@ const CASES = [
   ['Battery’s <b>red lead unplugged</b> from the 6V+ row (the holder has no switch), switch on in <b>clean air</b>.', 'LCD shows <code>Fire Guard DRY TEST</code> and <code>Start: power on</code> (if it ever says <b>BROWNOUT</b>, the pumps pulled the 5 V down and the ESP32 restarted), then <code>SPR:OFF REF:OFF TEST</code>, <code>TANK:60% HALF*</code> and <code>WARMUP</code> for 30 s, then <code>OK 0.5V</code> (the MQ-2 voltage). Relay LEDs off, buzzer quiet. RGB: sprinkler blue, tank blue, fume green.'],
   ['Plug the battery’s red lead into the 6V+ row. Type <code>pump1</code>.', 'Relay 1 clicks, the sprinkler pump runs 2 s, then stops.'],
   ['Type <code>pump2</code>.', 'Relay 2 clicks, the refill pump runs 2 s, then stops.'],
-  ['Lighter flame <b>20–30 cm</b> in front of the flame sensor.', 'Flame sensor DO LED on, LCD <code>FIRE</code>, fume LED red, fast beeps. <b>Sprinkler pump runs 3 s</b> while the pretend tank drops 60 → 30 %, then the <b>refill pump runs 3 s</b> (<code>REF:ON</code>, tank climbs back to 96 %) and stops. This runs <b>once per fire</b>: holding the flame there longer does not start the pumps again. A flickering flame still counts (held 1.5 s).', true],
+  ['Lighter flame <b>20–30 cm</b> in front of the flame sensor.', 'Flame sensor DO LED on, LCD <code>FIRE</code>, fume LED red, fast beeps. <b>Sprinkler sprays the fire class’s volume</b> (LCD <code>FIRE:LOW 30mL</code>; a dry pump runs at most 3 s) while the pretend tank drops 60 → 30 %, then the <b>refill pump runs 3 s</b> (<code>REF:ON</code>, tank climbs back to 96 %) and stops. This runs <b>once per fire</b>: holding the flame there longer does not start the pumps again. A flickering flame still counts (held 1.5 s).', true],
   ['Take the flame away.', 'Beeping stops within about 2 s (the fire LED may stay green, <code>FIRE:LOW</code>, until the DHT22 cools below 35 °C: that is quiet). 5 s after the fire is gone the next flame starts a new pump sequence.', true],
   ['After <code>WARMUP</code> is over, press the lighter’s gas button <b>without sparking</b>, 2–3 cm from the MQ-2, for 2 s.', 'The MQ-2 voltage on the LCD rises; 0.5 V above clean air: LCD <code>GAS</code>, fume LED orange, slow beeps, <b>no</b> sprinkler. Back to <code>OK</code> when the gas clears.', true],
   ['Type <code>heat 10</code>, <code>heat 20</code>, <code>heat 30</code>, <code>heat 40</code>, <code>heat 50</code>, waiting 3 s between.', 'Fire class LED: green (LOW, no beeping) → blue (MODERATE, fast beeps) → yellow (HIGH) → orange (VERY HIGH) → red (EXTREME). LCD <code>FIRE:</code> follows. The pump sequence runs once, at <code>heat 10</code>.'],
@@ -30,6 +30,7 @@ const CASES = [
   ['Type <code>dist</code> holding your hand flat 10 cm under the HC-SR04.', '<code>Distance to the water: 10.0 cm</code> (± 1 cm).'],
   ['Type <code>real</code> and move your hand closer and farther.', 'TANK % goes up as your hand gets closer. Type <code>tank 60</code> to go back.'],
   ['Type <code>status</code>.', 'One line with every reading.'],
+  ['Wait 30 s after the fire is out.', 'Serial Monitor <code>FIRE REPORT: before … during (peak) … after …</code>; LCD row 4 shows <code>T:28>60>29C 30mL</code> in turn with <code>FIRE:NONE</code> and <code>WATER:312/520mL</code>.', true],
 ];
 
 export function createTestPage({ page, getOptions, loadIntoSimulator }) {

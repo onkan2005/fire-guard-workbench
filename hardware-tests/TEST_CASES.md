@@ -15,7 +15,7 @@ Switch it on in **clean air**: the MQ-2 warms up for 30 s (`WARMUP`) and then ta
 | 1 | Battery's **red lead unplugged** from the 6V+ row (no switch), switch on in clean air | LCD `Fire Guard DRY TEST` and `Start: power on` (BROWNOUT = the pumps pulled the 5 V down), then `SPR:OFF REF:OFF TEST`, `TANK:60% HALF*`, `WARMUP` for 30 s, then `OK 0.5V` (the MQ-2 voltage). Relay LEDs off, buzzer quiet. RGB: sprinkler blue, tank blue, fume green |
 | 2 | Plug the red lead into 6V+. Type `pump1` | Relay 1 clicks, sprinkler pump runs 2 s, then stops |
 | 3 | Type `pump2` | Relay 2 clicks, refill pump runs 2 s, then stops |
-| 4 | Lighter flame 20–30 cm in front of the flame sensor | Flame sensor's DO LED on, LCD `FIRE`, fume LED red, fast beeps, sprinkler pump runs 3 s (pretend tank 60 → 30 %), then the refill pump runs 3 s (tank back to 96 %) and stops. Once per fire: a longer flame doesn't restart the pumps |
+| 4 | Lighter flame 20–30 cm in front of the flame sensor | Flame sensor's DO LED on, LCD `FIRE`, fume LED red, fast beeps, sprinkler sprays the fire class's volume (LCD `FIRE:LOW 30mL`; a dry pump runs at most 3 s) while the pretend tank drops 60 → 30 %, then the refill pump runs 3 s (tank back to 96 %) and stops. Once per fire: a longer flame doesn't restart the pumps |
 | 5 | Take the flame away | Beeping stops within about 2 s. The fire LED may stay green (`FIRE:LOW`, quiet) until the DHT22 cools below 35 °C. 5 s after the fire is gone, a new flame starts a new pump sequence |
 | 6 | After `WARMUP`, press the lighter's gas button **without** sparking, 2–3 cm from the MQ-2 for 2 s | The MQ-2 voltage rises; 0.5 V above clean air: LCD `GAS`, fume LED orange, slow beeps, **no** sprinkler. Back to `OK` when the gas clears |
 | 7 | Type `heat 10`, `heat 20`, `heat 30`, `heat 40`, `heat 50` (wait 3 s between) | Fire class LED: green (LOW, no beeping), blue (MODERATE, fast beeps), yellow (HIGH), orange (VERY HIGH), red (EXTREME). LCD `FIRE:` follows. The pump sequence runs once, at `heat 10` |
@@ -26,6 +26,7 @@ Switch it on in **clean air**: the MQ-2 warms up for 30 s (`WARMUP`) and then ta
 | 12 | Type `dist`, holding your hand flat 10 cm under the HC-SR04 | `Distance to the water: 10.0 cm` (± 1 cm) |
 | 13 | Type `real`, move your hand closer and farther | TANK % goes up as your hand gets closer. Type `tank 60` to go back |
 | 14 | Type `status` | One line with every reading |
+| 15 | 30 s after test 5 | Serial Monitor `FIRE REPORT: before … during (peak) … after …`; LCD row 4 shows `T:28>60>29C 30mL` in turn with `FIRE:NONE` and `WATER:312/520mL` |
 
 ## If the LEDs all turn white
 Electrical noise from the pumps, relays or buzzer scrambled the LED board. The sketch sets it up again every 10 s

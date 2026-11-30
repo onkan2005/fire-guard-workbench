@@ -88,22 +88,44 @@ for OFF and re-syncs the LCD.
 
 ## Tests page
 
-The **Tests** page (top bar) has the dry-test sketch (pretend tank level, pumps stop after 3 s, Serial commands) with Copy / Download /
-Try in the simulator, and the step-by-step hardware test cases with tick boxes.
+The **Tests** page (top bar) has the dry-test sketch (no water yet: pretend tank level, a dry pump never runs more than 3 s,
+no Serial Monitor needed) with Copy / Download / Try in the simulator, and the step-by-step hardware test cases with tick boxes.
+
+## Criteria page
+
+The **Criteria** page lists every criterion of the Team Workshop 2.30 brief (Team Workshop and Personal Reading v2.0,
+pages 5–12): sprinkler with a specific water volume per fire class, fire classes and colours, fume sensor (normal / gas /
+fire), refill pump with tank and refill colours, LCD readings, LED indicators, real-time water level, and the temperature
+before / during / after a fire. **Run the checks** runs both sketches in the simulator (the main sketch with water, the
+dry test with a pretend tank) and ticks each one that passes; the site ships the last full run in
+`media/criteria-results.json`. Each criterion also has a **Real** tick box for the team's own test on the real build.
+
+The page has the edited **demo video** (`media/fire-guard-demo.webm`, 1:24): title, a tour of the build with close-ups,
+standby, a fire, the fire report, a gas leak and a refill, with the LCD, LEDs, buzzer and Serial Monitor on screen. To
+record it again, open the workbench with the Browser visible and run, in the console:
+`(await import('/tools/demo-video.js')).record()` (about 1.5 minutes, real time; it downloads the WebM).
+
+## The tank and the water volume
+
+The tank is a Nature Spring 1 L bottle cut at 13.3 cm: about 7.8 cm wide inside, so 11.5 cm of water is about
+**520 mL** (`TANK_FULL_ML`; check it once with a measuring cup). The sprinkler pump moves about 25 mL/s
+(`PUMP_ML_PER_S`: run it 10 s into a measuring cup and divide by 10). Each fire class sprays its own volume
+(`SPRAY_ML`): LOW 30, MODERATE 60, HIGH 90, VERY HIGH 120, EXTREME 150 mL, and another volume follows while the fire
+is still there. The LCD shows the tank in % and mL.
 
 ## Keeping the sensors dry
 
 In the Assembled layout the sprinkler sprays a narrow cone straight down over the fire. The DHT22 and MQ-2 sit high
 on the back wall under drip shields (open at the bottom so air still reaches them), and the flame sensor sits on a
-shelf outside the left wall, looking in through a clear window. The firmware runs the sprinkler at least 5 s once it
-starts, keeps the last dry gas reading while spraying, and holds the fire class while spraying and for 5 s after.
+shelf outside the left wall, looking in through a clear window. The firmware sprays a whole volume once it starts,
+holds the gas reading while spraying, and holds the fire class while spraying and for 5 s after.
 
 ## Workshop extras
 
 - **LED indicators panel** (top right of the 3D view): what each row of LEDs shows right now, in the workshop's words.
 - **Data log** tab: a row every simulated second and on every change, split into *before / during / after* the fire,
   with a temperature + tank chart and **Download CSV**.
-- **Water sprayed**: the HUD shows litres sprayed per activation (10 L tank, so 1% = 0.1 L).
+- **Water sprayed**: the HUD shows litres sprayed per activation (520 mL tank, so 1% = 5.2 mL).
 - **● Record** saves a WebM video of the 3D view; **Screenshot** saves a PNG. Use them for the documentation video.
 
 ## Simulated Arduino API

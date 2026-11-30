@@ -12,6 +12,7 @@ import { DEFAULT_SKETCH, buildSketch, isOldDefault } from './firmware.js';
 import { createShop } from './shop.js';
 import { createCalibration } from './calibrate.js';
 import { createTestPage } from './testpage.js';
+import { createCriteriaPage } from './criteria.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -368,12 +369,13 @@ const testPage = createTestPage({ page: $('testPage'), getOptions: () => options
     editor.value = buildSketch(options);              // so switching the build doesn't ask about edited code
     editor.value = code; save(); showPage('bench'); run();
   } });
+let critPage = null; // created once window.__fg exists (it drives the simulator)
 function showPage(name) {
-  const shopOn = name === 'shop', calOn = name === 'cal', testOn = name === 'test';
-  $('shopPage').hidden = !shopOn; $('calPage').hidden = !calOn; $('testPage').hidden = !testOn; document.querySelector('main.app').hidden = shopOn || calOn || testOn;
-  document.body.classList.toggle('page-shop', shopOn); document.body.classList.toggle('page-cal', calOn); document.body.classList.toggle('page-test', testOn);
+  const shopOn = name === 'shop', calOn = name === 'cal', testOn = name === 'test', critOn = name === 'crit';
+  $('shopPage').hidden = !shopOn; $('calPage').hidden = !calOn; $('testPage').hidden = !testOn; $('critPage').hidden = !critOn; document.querySelector('main.app').hidden = shopOn || calOn || testOn || critOn;
+  document.body.classList.toggle('page-shop', shopOn); document.body.classList.toggle('page-cal', calOn); document.body.classList.toggle('page-test', testOn || critOn);
   document.querySelectorAll('[data-page]').forEach(b => { b.classList.toggle('on', b.dataset.page === name); b.setAttribute('aria-selected', b.dataset.page === name); });
-  if (shopOn) shop.render(); else if (calOn) cal.render(); else if (testOn) testPage.render(); else S.renderer.domElement.dispatchEvent(new Event('resize'));
+  if (shopOn) shop.render(); else if (calOn) cal.render(); else if (testOn) testPage.render(); else if (critOn) { critPage = critPage || createCriteriaPage({ page: $('critPage'), fg: window.__fg }); critPage.render(); } else S.renderer.domElement.dispatchEvent(new Event('resize'));
   try { localStorage.setItem('fireguard-page', name); } catch { }
 }
 document.querySelectorAll('[data-page]').forEach(b => b.onclick = () => showPage(b.dataset.page));
@@ -396,7 +398,7 @@ addEventListener('keydown', e => {
   if (e.key === '[') $('toggleLeft').click();
   if (e.key === ']') $('toggleRight').click();
 });
-setTimeout(() => { try { const pg = localStorage.getItem('fireguard-page'); if (pg === 'shop' || pg === 'cal' || pg === 'test') showPage(pg); } catch { } });
+setTimeout(() => { try { const pg = localStorage.getItem('fireguard-page'); if (pg === 'shop' || pg === 'cal' || pg === 'test' || pg === 'crit') showPage(pg); } catch { } });
 
 // ---------- build options UI ----------
 function renderOptions() {
@@ -967,5 +969,5 @@ window.__fg = {
   get layout() { return layout; }, get layoutBusy() { return !!layoutAnim; }, get encl() { return encl; },
   stepLayout: dt => stepLayout(dt), // lets tests finish the layout animation without waiting for frames
   set testDriving(v) { testDriving = v; },
-  setOption, indicators, get options() { return options; }, shop, showPage, selectPart, cal, testPage, renderFaults, nvs, serialSend, get panels() { return panels; }, // a self-test sets this so the animation loop stops advancing time on its own
+  setOption, indicators, get options() { return options; }, shop, showPage, selectPart, cal, testPage, get criteria() { return critPage || (critPage = createCriteriaPage({ page: $('critPage'), fg: window.__fg })); }, renderFaults, nvs, serialSend, get panels() { return panels; }, // a self-test sets this so the animation loop stops advancing time on its own
   simulate: async ms => { testDriving = true; while (rt.busy) await new Promise(r => setTimeout(r, 0)); for (let t = 0; t < ms; t += 50) { if (rt.state === 'running') await rt.advance(50, step); else step(0.05); } const o = hw.evaluate(); visuals(o, 0.05, performance.now() / 1000); S.dio.update(world, o, 0.05, performance.now() / 1000); wires.update(performance.now() / 1000, null); S.render(); return o; } };

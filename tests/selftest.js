@@ -7,9 +7,10 @@ import { PARTS, LED_SPEC } from '../src/parts.js';
 import { guideFor, DEFAULT_OPTIONS } from '../src/guide.js';
 import { bomFor } from '../src/bom.js';
 import { DEFAULT_SKETCH } from '../src/firmware.js';
+import { runChecks, ALL as CRITERIA } from '../src/criteria.js';
 
 const KEY = 'fireguard-workbench-v1';
-export const SECTIONS = ['boot', 'wiring', 'firmware', 'scenarios', 'hcsr04', 'leds', 'miswiring', 'compiler', 'runtime', 'layout', 'reset', 'inspect', 'trace', 'datalog', 'options', 'faults', 'calibration', 'checklist', 'persistence'];
+export const SECTIONS = ['boot', 'wiring', 'firmware', 'scenarios', 'hcsr04', 'leds', 'miswiring', 'compiler', 'runtime', 'layout', 'reset', 'inspect', 'trace', 'datalog', 'options', 'faults', 'calibration', 'checklist', 'criteria', 'persistence'];
 
 export async function run(only = SECTIONS) {
   const fg = window.__fg; if (!fg) throw new Error('Open the workbench page first');
@@ -80,7 +81,7 @@ export async function run(only = SECTIONS) {
       const L = lcd();
       ok('LCD row 0 shows pump states', /^SPR:OFF REF:OFF/.test(L[0]), L[0]);
       ok('LCD row 1 shows tank %', /^TANK:\d+% /.test(L[1]), L[1]);
-      ok('LCD row 2 shows temp/humidity/fume', /^T:28C H:\d+% OK/.test(L[2]), L[2]);
+      ok('LCD row 2 shows temp/humidity/fume (WARMUP for the MQ-2\'s first 30 s)', /^T:28C H:\d+% (OK|WARMUP)/.test(L[2]), L[2]);
       ok('LCD row 3 shows fire class NONE', L[3] === 'FIRE:NONE', L[3]);
       await sim(2100);
       ok('Serial log line every 2 s', /T=2[78]\.\dC H=\d+% gas=\d+ppm tank=\d+%/.test(serial()), serial().split('\n').slice(-1)[0]);
@@ -487,17 +488,19 @@ void loop() { delay(1000); }
       await tog('w:ncS', false);
       ok('Back on NO: pump idle again', !o().sprPump);
       await tog('b:relay5v', true); await fg.simulate(500);
-      ok('5 V relay board + normal code: 3.3 V HIGH leaves both pumps on', o().sprPump && o().refPump);
+      ok('5 V relay board: the sketch releases IN for OFF, so both pumps stay off', !o().sprPump && !o().refPump);
       await tog('w:batN', true);
       ok('Battery − unplugged: no pump can run', !o().sprPump && !o().refPump);
       await tog('w:batN', false); await tog('w:batP', true);
       ok('Battery + unplugged: no pump can run', !o().sprPump && !o().refPump);
       await tog('w:batP', false); await tog('b:relay5v', false);
       await tog('b:trigH', true); await fg.simulate(500);
-      ok('Trigger jumper on H: normal code runs the pumps at idle', o().sprPump);
+      fg.world.ignite(); await fg.simulate(1500);
+      ok('Trigger jumper on H: the sprinkler never starts, even for a fire', !o().sprPump);
+      fg.world.extinguish();
       await tog('b:trigH', false);
       await tog('b:noise', true); fg.world.ignite(); await fg.simulate(3000);
-      ok('Pump noise without diodes garbles the LCD', o().sprPump && !/SPR/.test(fg.hw.lcd.rows.join('')), fg.hw.lcd.rows[0]);
+      ok('Pump noise without diodes garbles the LCD', o().sprPump && /[^\x20-\x7e]/.test(fg.hw.lcd.rows.join('')), fg.hw.lcd.rows.join('|'));
       await tog('b:diodes', true); fg.rt.stop(); await wait(100); await fg.run(); await fg.simulate(3000);
       ok('Diodes fitted: LCD stays readable while the pump runs', o().sprPump && /SPR:ON/.test(fg.hw.lcd.rows[0]), fg.hw.lcd.rows[0]);
       { // DHT22 reads under pump noise: diodes remove most failures, the 100 nF cap the rest
@@ -532,7 +535,7 @@ void loop() { delay(1000); }
         const code = await fg.testPage.getCode();
         await wait(50);
         ok('Tests page: shows every test case with a tick box', document.querySelectorAll('#testPage .tcases input[type=checkbox]').length === fg.testPage.cases.length && fg.testPage.cases.length >= 12);
-        ok('Tests page: shows the dry-test sketch', /DRY TEST/.test($('tCode').textContent) && /SPRAY_MS/.test(code));
+        ok('Tests page: shows the dry-test sketch', /DRY TEST/.test($('tCode').textContent) && /SPRAY_ML/.test(code));
         ok('Tests page: lighter tests are marked', document.querySelectorAll('#testPage .tcases .badge').length >= 3);
         ok('Tests page: 3D controls hidden off the workbench', getComputedStyle(document.querySelector('.top .run')).display === 'none');
         fg.showPage('bench'); await wait(50);
@@ -583,6 +586,16 @@ void loop() { delay(1000); }
       ok('3D view grows when panels are hidden', innerWidth <= 1150 || fg.S.renderer.domElement.clientWidth > w0, `${w0} → ${fg.S.renderer.domElement.clientWidth}`);
       $('toggleLeft').click(); $('toggleRight').click();
       ok('Panels come back', fg.panels.left === before.left && fg.panels.right === before.right);
+    }
+
+    if (only.includes('criteria')) {
+      section = 'Workshop criteria';
+      const cr = await runChecks(fg);
+      for (const [id, text, , auto] of CRITERIA) {
+        if (!auto || id === 'D6') continue;   // D6 = the published video, checked on the Criteria page
+        ok(`${id} main sketch: ${text}`, cr[id].main === true, cr[id].notes.main || '');
+        ok(`${id} dry test: ${text}`, cr[id].test === true, cr[id].notes.test || '');
+      }
     }
 
     if (only.includes('persistence')) {

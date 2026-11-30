@@ -3,8 +3,12 @@
 // only adds extra test commands, listed at the bottom of this comment.
 //
 // What it does:
+//   - Same Team Workshop 2.30 criteria as the main sketch (see the Criteria page), with a pretend tank.
 //   - FIRE (flame seen, or the DHT22 at 35 C or more) runs ONE pump sequence:
-//       sprinkler 3 s -> pretend tank drops to 30 % -> refill 3 s -> pretend tank back to 96 %.
+//       sprinkler sprays the fire class's water volume (LOW 30 mL ... EXTREME 150 mL, at 25 mL/s; with no
+//       water the pump runs at most 3 s) -> pretend tank drops to 30 % -> refill 3 s -> pretend tank 96 %.
+//   - LCD: pump states, tank % and mL (520 mL tank), temperature, fire class + volume, and after a fire
+//     the temperature before > during (peak) > after. The Serial Monitor prints the same FIRE REPORT.
 //     The sequence runs once per fire. It only runs again after the fire has been gone for 5 s,
 //     so a DHT22 that is still warm from the flame can't start the pumps over and over.
 //   - The tank level is pretended (no container yet). Type "real" to use the HC-SR04.
@@ -73,7 +77,11 @@ const float LOUD_TEMP_C   = 45;     // fire class MODERATE from here: the buzzer
 const float GAS_RISE_V    = 0.5;    // GAS when the MQ-2 is this far above clean air ...
 const float GAS_CLEAR_V   = 0.3;    // ... and clear again below this
 const unsigned long MQ2_WARMUP_MS = 30000;   // a cold MQ-2 reads high: no gas alarm for the first 30 s
-const unsigned long SPRAY_MS      = 3000;    // sprinkler run per fire (dry pumps: keep it short)
+const unsigned long SPRAY_MAX_MS  = 3000;    // DRY pumps: the sprinkler runs at most 3 s, whatever the volume
+const int TANK_FULL_ML     = 520;            // Nature Spring 1 L bottle cut at 13.3 cm, 11.5 cm of water
+const float PUMP_ML_PER_S  = 25.0;           // sprinkler pump flow
+const int SPRAY_ML[6] = {0, 30, 60, 90, 120, 150};  // water volume for each fire class: none, LOW .. EXTREME
+const unsigned long AFTER_MS      = 30000;   // "after the fire" temperature: 30 s after the fire is out
 const unsigned long REFILL_MS     = 3000;    // longest refill run
 const unsigned long REARM_MS      = 5000;    // the fire must be gone this long before the next sequence
 const unsigned long FLAME_HOLD_MS = 1500;    // a real flame flickers: hold it this long
@@ -119,6 +127,18 @@ bool fakeTank = true;            // pretend the tank level (no container yet)
 float fakeTankF = 60;            // pretended level with decimals
 float seqFrom = 60;              // pretended level when the current pump step started
 int heldClass = 0;               // highest fire class during a pump sequence
+int sprayMl = 0;                 // water volume of the spray running now
+unsigned long sprayRunMs = 3000; // how long this spray runs
+
+// ---- fire record: temperature before / during (peak) / after, water used ----
+bool inFire = false;
+float tBefore = 28;
+float tPeak = 28;
+float tAfter = 0;
+float calmTemp = 28;
+int fireMaxClass = 0;
+unsigned long fireOutAt = 0;
+bool haveReport = false;
 
 // ---- calibration (saved in flash) ----
 Preferences prefs;
@@ -442,14 +462,20 @@ void loop() {
   bool fireGone = !fire && now - fireGoneSince >= REARM_MS;
 
   if (seq == SEQ_IDLE) {
-    if (fire && tankPct > 2) { seq = SEQ_SPRAY; seqStart = now; seqFrom = fakeTankF; Serial.println("TEST: FIRE -> sprinkler ON (3 s)"); }
+    if (fire && tankPct > 2) {
+      seq = SEQ_SPRAY; seqStart = now; seqFrom = fakeTankF;
+      sprayMl = SPRAY_ML[cls];
+      sprayRunMs = (unsigned long)(sprayMl * 1000.0 / PUMP_ML_PER_S);
+      if (sprayRunMs > SPRAY_MAX_MS) sprayRunMs = SPRAY_MAX_MS;   // dry pumps: never more than 3 s
+      Serial.printf("SPRINKLER: ON, fire class %d -> spraying %d mL (dry test: pump runs %.1f s)\n", cls, sprayMl, sprayRunMs / 1000.0);
+    }
     else if (tankPct <= REFILL_START) { seq = SEQ_REFILL; seqStart = now; seqFrom = fakeTankF; Serial.println("TEST: tank low -> refill ON"); }
   } else if (seq == SEQ_SPRAY) {
-    float f = constrain((now - seqStart) / (float)SPRAY_MS, 0, 1);
+    float f = constrain((now - seqStart) / (float)sprayRunMs, 0, 1);
     if (fakeTank && seqFrom > REFILL_START) fakeTankF = seqFrom - (seqFrom - REFILL_START) * f;  // pretend water drains
     if (fakeTank) tankPct = (int)(fakeTankF + 0.5);
-    if (now - seqStart >= SPRAY_MS || tankPct <= 2) {
-      Serial.println("TEST: sprinkler OFF");
+    if (now - seqStart >= sprayRunMs || tankPct <= 2) {
+      Serial.printf("SPRINKLER: OFF, %d mL sprayed for this fire\n", sprayMl);
       if (tankPct <= REFILL_START) { seq = SEQ_REFILL; seqStart = now; seqFrom = fakeTankF; Serial.println("TEST: refill ON (3 s)"); }
       else seq = SEQ_DONE;
     }
@@ -466,6 +492,25 @@ void loop() {
   setRelay(0, sprinkler);
   setRelay(1, refill);
   tankPct = fakeTank ? (int)(fakeTankF + 0.5) : realTankPercent();
+
+  // ---- fire record: before / during (peak) / after ----
+  if (fire && !inFire) {
+    inFire = true; tBefore = calmTemp; tPeak = temperature; fireMaxClass = cls; fireOutAt = 0; haveReport = false;
+    Serial.printf("FIRE: detected. Temperature before the fire: %.1f C\n", tBefore);
+  }
+  if (inFire) {
+    if (temperature > tPeak) tPeak = temperature;
+    if (cls > fireMaxClass) fireMaxClass = cls;
+    if (!fire && !sprinkler) {
+      inFire = false; fireOutAt = now;
+      Serial.printf("FIRE: out. Peak temperature during the fire: %.1f C, water sprayed: %d mL\n", tPeak, sprayMl);
+    }
+  }
+  if (fireOutAt > 0 && now - fireOutAt >= AFTER_MS) {
+    tAfter = temperature; fireOutAt = 0; haveReport = true;
+    Serial.printf("FIRE REPORT: before %.1f C, during (peak) %.1f C, after %.1f C, class %d, water %d mL\n", tBefore, tPeak, tAfter, fireMaxClass, sprayMl);
+  }
+  if (!fire && seq == SEQ_IDLE && !inFire) calmTemp = temperature;
 
   // the fire class shown doesn't drop while the pumps run (wet sensors read low)
   if (seq == SEQ_SPRAY || seq == SEQ_REFILL) { if (cls > heldClass) heldClass = cls; cls = heldClass; }
@@ -489,7 +534,8 @@ void loop() {
   else if (cls == 3) setRGB(RGB_FIRE, YELLOW);
   else if (cls == 4) setRGB(RGB_FIRE, ORANGE);
   else setRGB(RGB_FIRE, RED);
-  setRGB(RGB_FUME, flame ? RED : gas ? ORANGE : GREEN);
+  bool fumeFire = flame || (gas && temperature >= FIRE_TEMP_C);   // fire = flame, or smoke with heat
+  setRGB(RGB_FUME, fumeFire ? RED : gas ? ORANGE : GREEN);
 
   // ---- buzzer: fast for a flame or a hot fire, slow for gas, quiet for "just warm" ----
   int period = flame || cls >= 2 ? 250 : gas ? 750 : 0;
@@ -502,11 +548,21 @@ void loop() {
   lcdLine(1, "TANK:" + String(tankPct) + "% " + tankName + (fakeTank ? "*" : ""));
   String th = dhtFails >= 3 ? String("T:?? DHT22 ERR") : "T:" + String((int)round(temperature)) + "C H:" + String((int)round(humidity)) + "%";
   String state;
-  if (flame) state = "FIRE";
+  if (fumeFire) state = "FIRE";
   else if (!mq2Ready) state = "WARMUP";
   else state = String(gas ? "GAS " : "OK ") + String(gasV, 1) + "V";
   lcdLine(2, th + " " + state);
-  lcdLine(3, "FIRE:" + classNames[cls]);
+  int waterMl = tankPct * TANK_FULL_ML / 100;
+  if (cls > 0 || sprinkler) {
+    lcdLine(3, "FIRE:" + classNames[cls] + (sprinkler ? " " + String(sprayMl) + "mL" : ""));
+  } else {
+    // no fire: rotate every 4 s between the fire class, the water volume and the last fire's temperatures
+    int pages = haveReport || fireOutAt > 0 ? 3 : 2;
+    int page = (now / 4000) % pages;
+    if (page == 0) lcdLine(3, "FIRE:NONE");
+    else if (page == 1) lcdLine(3, "WATER:" + String(waterMl) + "/" + String(TANK_FULL_ML) + "mL");
+    else lcdLine(3, "T:" + String((int)round(tBefore)) + ">" + String((int)round(tPeak)) + ">" + (haveReport ? String((int)round(tAfter)) : String("..")) + "C " + String(sprayMl) + "mL");
+  }
 
   if (now - lastLog >= 2000) {
     lastLog = now;

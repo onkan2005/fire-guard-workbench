@@ -1,0 +1,208 @@
+{
+ "at": 1796031984499,
+ "results": {
+  "D1": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "",
+    "test": ""
+   }
+  },
+  "D2": {
+   "main": null,
+   "test": null,
+   "notes": {}
+  },
+  "D3": {
+   "main": null,
+   "test": null,
+   "notes": {}
+  },
+  "D4": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "compiles",
+    "test": "compiles"
+   }
+  },
+  "D5": {
+   "main": null,
+   "test": null,
+   "notes": {}
+  },
+  "D6": {
+   "main": true,
+   "test": null,
+   "notes": {
+    "main": "demo video published"
+   }
+  },
+  "D7": {
+   "main": null,
+   "test": null,
+   "notes": {}
+  },
+  "S1": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "pump on within 1.2 s",
+    "test": "pump on within 1.2 s"
+   }
+  },
+  "S2": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "class 1 → 30 mL, LCD FIRE:LOW 30mL",
+    "test": "class 1 → 30 mL, LCD FIRE:LOW 30mL"
+   }
+  },
+  "S3": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "no fire → off",
+    "test": "no fire → off"
+   }
+  },
+  "F1": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "normal Green",
+    "test": "Green T:28C H:62% OK 0.5V"
+   }
+  },
+  "F2": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "Orange T:28C H:62% GAS",
+    "test": "Orange T:28C H:62% GAS 2.6V"
+   }
+  },
+  "F3": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "Red T:28C H:62% FIRE",
+    "test": "Red T:31C H:60% FIRE"
+   }
+  },
+  "R1": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "at 20 %: SPR:OFF REF:ON",
+    "test": "refill ran, then stopped"
+   }
+  },
+  "R2": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "2% → Red TANK:2% EMPTY",
+    "test": "Red → Orange → Blue → Green"
+   }
+  },
+  "R3": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "Red → Blue → Green → off",
+    "test": "Red → Blue → Green → off"
+   }
+  },
+  "L1": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "SPR:OFF REF:OFF",
+    "test": "SPR:OFF REF:OFF TEST"
+   }
+  },
+  "L2": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "SPR:OFF REF:OFF",
+    "test": "SPR:OFF REF:OFF TEST"
+   }
+  },
+  "L3": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "TANK:49% HALF / WATER:254/520mL",
+    "test": "TANK:49% HALF / WATER:254/520mL"
+   }
+  },
+  "L4": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "T:31C H:60% OK",
+    "test": "T:31C H:60% OK 0.5V"
+   }
+  },
+  "I1": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "standby Blue",
+    "test": "standby Blue"
+   }
+  },
+  "I2": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "refill LED Red, Blue, Green, off",
+    "test": "refill LED Red, Blue, Green, off"
+   }
+  },
+  "W1": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "TANK:49% HALF",
+    "test": "TANK:49% HALF"
+   }
+  },
+  "T1": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "T:31C H:60% OK",
+    "test": "T:31C H:60% OK 0.5V"
+   }
+  },
+  "T2": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "peak 55.3 °C",
+    "test": "peak 64.4 °C"
+   }
+  },
+  "T3": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "LOW, MODERATE, HIGH, VERY HIGH, EXTREME",
+    "test": "LOW, MODERATE, HIGH, VERY HIGH, EXTREME"
+   }
+  },
+  "T4": {
+   "main": true,
+   "test": true,
+   "notes": {
+    "main": "FIRE REPORT: before 28.0 C, during (peak) 55.3 C, after 28.1 C, class 3, water 312 mL | LCD T:28>55>28C 312mL",
+    "test": "FIRE REPORT: before 28.0 C, during (peak) 64.1 C, after 28.1 C, class 3, water 30 mL | LCD T:28>64>28C 30mL"
+   }
+  }
+ }
+}

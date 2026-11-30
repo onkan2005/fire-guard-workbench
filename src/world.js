@@ -1,6 +1,11 @@
 // The physical world around the electronics: fire, heat, gas, water.
 export const AMB = 28;
-export const TANK_LITRES = 10; // a 10 L tank: 1% = 0.1 L
+// Same numbers as the firmware's TANK_FULL_ML and PUMP_ML_PER_S: the tank is a Nature Spring 1 L bottle cut at 13.3 cm,
+// holding 0.52 L when full (11.5 cm of water); the sprinkler pump moves 25 mL/s.
+export const TANK_LITRES = 0.52;
+const FIRE_ML = 250;  // water that puts out the model fire
+export const PUMP_ML_PER_S = 25;
+const SPRAY_PCT_PER_S = PUMP_ML_PER_S / (TANK_LITRES * 1000) * 100;  // tank % the sprinkler takes per second
 // The real tank, measured (mm): it is TANK_HEIGHT_MM tall (13.3 cm) and "full" means 11.5 cm of water (TANK_FULL_MM deep).
 // The HC-SR04's face is TANK_FACE_MM above the tank floor: 1.7 cm above the rim and 3.5 cm above full water (min range 2 cm).
 // The firmware's TANK_EMPTY_CM / TANK_FULL_CM defaults are these same two distances, so no calibration is needed.
@@ -28,9 +33,9 @@ export class World {
     if (fl) this.temp += (AMB + (this.intensity - AMB) * this.hp / 100 - this.temp) * 0.5 * dt;
     else this.temp += (AMB - this.temp) * (spray ? 0.35 : 0.12) * dt;
     if (spray) {
-      const used = Math.min(this.tank, 0.8 * dt);
+      const used = Math.min(this.tank, SPRAY_PCT_PER_S * dt);
       this.tank -= used; this.sprayL += used * TANK_LITRES / 100; this.totalSprayL += used * TANK_LITRES / 100;
-      if (this.fire) { this.hp -= 6 * dt; if (this.hp <= 0) this.extinguish(); }
+      if (this.fire) { this.hp -= PUMP_ML_PER_S * dt / FIRE_ML * 100; if (this.hp <= 0) this.extinguish(); }
     } else if (this.sprayL > 0) { this.lastSprayL = this.sprayL; this.sprayL = 0; }
     this.dry = this.sprPump && this.pumpPower && !spray ? this.dry + dt : 0;
     if (this.refPump && this.pumpPower) { const before = this.tank; this.tank += 3.5 * dt; if (this.tank > 100) { this.overflow += (this.tank - 100); this.tank = 100; } this.refilledL += (this.tank - before) * TANK_LITRES / 100; }
