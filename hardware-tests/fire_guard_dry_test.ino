@@ -74,7 +74,7 @@ const int ORANGE[3] = {255, 15, 0};   // red + a touch of green
 const int RED[3]    = {255, 0, 0};
 
 // ---- tuning ----
-const int GAS_ALARM_PPM = 300;
+const int GAS_ALARM_PPM = 130;  // = the MQ-2 rising 0.5 V above clean air (300 needed +1.2 V: a lighter often didn't reach it)
 const int REFILL_START  = 30;   // % tank
 const int REFILL_STOP   = 95;
 const unsigned long MIN_SPRAY_MS = 5000;  // once on, the sprinkler runs at least 5 s (no on/off chatter)
@@ -390,13 +390,18 @@ void loop() {
     }
   }
 
+  // Flame: checked on EVERY loop pass (thousands of times a second), not only every 250 ms. A small or far
+  // flame makes the sensor's DO blink LOW for a few ms at a time; checking 4x a second missed most of those.
+  if (digitalRead(FLAME_PIN) == LOW) lastFlameSeen = now;
+
   if (now - lastFast < 250) return;
   lastFast = now;
 
-  bool flameNow = digitalRead(FLAME_PIN) == LOW;
-  if (flameNow) lastFlameSeen = now;
-  flame = flameNow || (lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS);  // a real flame flickers: hold it
+  flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;  // a real flame flickers: hold it 1.5 s
   gasPpm = readGasPpm();
+  // Clean air follows the sensor DOWN: the 30 s warm-up reading is still a bit high, and as the heater
+  // keeps warming the clean-air voltage drops. Gas only ever pushes it up, so it never raises this value.
+  if (mq2Ready && gasV < mq2CleanV) { mq2CleanV += (gasV - mq2CleanV) * 0.05; gasPpm = readGasPpm(); }
   // MQ-2 without a Serial Monitor: warm up, then take the air now as clean (= typing clean)
   if (!mq2Ready && now >= MQ2_WARMUP_MS) {
     mq2CleanV = mq2CleanAvg();
@@ -418,7 +423,9 @@ void loop() {
   if (!sprinkler && wasSpraying) sprayEnd = now;
   // Spray and steam make wet sensors noisy: while spraying and for SETTLE_MS after, keep the last
   // dry gas reading and don't let the fire class drop on a wet reading.
-  bool settling = sprinkler || (sprayEnd > 0 && now - sprayEnd < SETTLE_MS);
+  // Only while the pump really sprays: after its 3 s lock-out nothing is wet any more, and "sprinkler"
+  // can stay on for minutes while the DHT22 cools, which used to freeze the gas reading (no gas alarm).
+  bool settling = (sprinkler && !sprLocked) || (sprayEnd > 0 && now - sprayEnd < SETTLE_MS);
   if (settling) gasPpm = dryGas;
   else dryGas = gasPpm;
   if (tankPct <= REFILL_START) refill = true;
@@ -429,6 +436,7 @@ void loop() {
   else if (sprPumpStart == 0) sprPumpStart = now;
   if (sprinkler && !sprLocked && now - sprPumpStart >= MAX_PUMP_MS) {
     sprLocked = true;
+    sprayEnd = now;                     // the spraying stops here: wet sensors get SETTLE_MS from now
     if (fakeTank && fakeTankF > REFILL_START) fakeTankF = REFILL_START;  // 3 s of spraying ends at the refill level
     Serial.println(fakeTank ? "TEST: sprinkler ran 3 s, pretend tank now 30 % -> refill starts" : "TEST: sprinkler pump stopped after 3 s (no water). It stays off until the fire is gone.");
   }
