@@ -441,7 +441,13 @@ const FAULT_BOARD = [
   { id: 'trigH', label: 'Relay trigger jumper on <b>H</b> instead of L', see: 'HIGH = on, so the normal code runs the pumps at idle and switches them off on a fire. Move the jumper to L.' },
   { id: 'noise', label: 'Pump motor noise reaches the LCD', see: 'While a pump runs (or a relay clicks) the LCD text gets garbled until the LCD is re-initialised, and most DHT22 reads fail. The dry-test sketch re-syncs the LCD and keeps the last good temperature.' },
 ];
+const FAULT_WATER = [
+  { id: 'siphonS', label: 'Sprinkler tube end <b>below</b> the tank’s water line (siphon)', see: 'After the sprinkler pump has run once, water keeps dribbling out of the nozzle with the pump OFF: the tank drains by itself until the air hole is fitted.' },
+  { id: 'siphonR', label: 'Refill water source <b>higher</b> than the tank (siphon)', see: 'After the refill pump has run once, water keeps flowing into the tank with the pump OFF, until it overflows.' },
+];
 const FAULT_FIX = [
+  { id: 'holeS', label: '1 mm <b>air hole</b> at the top of the sprinkler tube (above the tank)', see: 'When the pump stops, air comes in, the water in the tube falls back and the siphon breaks within a second. While it pumps, a tiny squirt goes back into the tank.' },
+  { id: 'holeR', label: '1 mm <b>air hole</b> at the top of the refill tube (above the water source)', see: 'Same for the refill side: the tank stops filling as soon as the refill pump stops.' },
   { id: 'iso', wire: true, label: 'Opto-isolated relay hookup: VCC → 3V3, JD-VCC → 5V, no jumper cap', see: 'The input side runs at the ESP32’s 3.3 V, so its HIGH really switches the relay off (fixes the 5 V relay board problem in hardware). The coils still get 5 V.',
     isOn: () => hw.supplies('relay.VCC').has('3V3') && hw.supplies('relay.JDVCC').has('5V') && !hasWire('relay.JDVCC', 'relay.JVCC'),
     apply(on) {
@@ -462,12 +468,13 @@ function setFaultWire(f, on) {
 }
 function renderFaults() {
   const el = $('faults'), open = el.open;
-  const n = FAULT_WIRES.filter(faultWireOn).length + FAULT_BOARD.filter(f => hw.faults[f.id]).length;
+  const n = FAULT_WIRES.filter(faultWireOn).length + FAULT_BOARD.filter(f => hw.faults[f.id]).length + FAULT_WATER.filter(f => hw.faults[f.id]).length;
   const row = (f, on, kind) => `<label class="frow${on ? ' on' : ''}"><input type="checkbox" data-fault="${kind}:${f.id}" ${on ? 'checked' : ''}><span>${f.label}<small>${f.see}</small></span></label>`;
   el.innerHTML = `<summary><b>Real-world faults &amp; fixes</b> <span class="mu small">${n ? n + ' fault' + (n > 1 ? 's' : '') + ' on' : 'all off'}${hw.faults.diodes ? ' · diodes fitted' : ''}${hw.faults.cap ? ' · 100 nF cap fitted' : ''}</span></summary>
     <p class="mu small">Switch on the problems found on the real build to see what they do. Run the sketch, then plug things in, light a fire, or type pump1 in the Serial tab.</p>
     <h5>Wiring</h5>${FAULT_WIRES.map(f => row(f, faultWireOn(f), 'w')).join('')}
     <h5>Relay board &amp; noise</h5>${FAULT_BOARD.map(f => row(f, !!hw.faults[f.id], 'b')).join('')}
+    <h5>Water (tubes)</h5>${FAULT_WATER.map(f => row(f, !!hw.faults[f.id], 'b')).join('')}
     <h5>Fixes</h5>${FAULT_FIX.map(f => f.wire ? row(f, faultWireOn(f), 'x') : row(f, !!hw.faults[f.id], 'b')).join('')}
     <div class="row wrap"><button class="sm" id="faultDry">Load the dry-test code (has the code fixes)</button><button class="sm" id="faultReset">All off</button></div>`;
   el.open = open;
@@ -484,7 +491,7 @@ $('faults').addEventListener('click', async e => {
   if (e.target.id === 'faultReset') {
     for (const f of FAULT_WIRES) if (faultWireOn(f)) setFaultWire(f, false);
     for (const f of FAULT_FIX) if (f.wire && faultWireOn(f)) setFaultWire(f, false);
-    for (const f of [...FAULT_BOARD, ...FAULT_FIX]) if (!f.wire) hw.faults[f.id] = false;
+    for (const f of [...FAULT_BOARD, ...FAULT_WATER, ...FAULT_FIX]) if (!f.wire) hw.faults[f.id] = false;
     hw.lcd.desync = false; try { localStorage.setItem(FAULTS_KEY, JSON.stringify(hw.faults)); } catch { }
     renderFaults();
   }
@@ -802,7 +809,7 @@ function hud(o) {
   if (world.overflow > 0.2) warn.push('<span class="bad">Tank overflowing!</span>');
   if (hw.issues.some(i => i.level === 'error')) warn.push('<span class="bad">Wiring errors: see Checks</span>');
   const spray = world.sprayL > 0 ? `<b>${world.sprayL.toFixed(2)} L</b> now` : `last <b>${world.lastSprayL.toFixed(2)} L</b>`;
-  $('read').innerHTML = `<span>Phase <b>${world.phase}</b> fire</span><span>Room <b>${world.temp.toFixed(1)} °C</b> · ${Math.round(world.hum)}%</span><span>Gas <b>${world.gasPpm} ppm</b></span><span>Tank <b>${Math.round(world.tank)}%</b> (${(world.tank * TANK_LITRES / 100).toFixed(1)} L)</span>${b(o.sprPump, 'Sprinkler pump')}<span>Sprayed ${spray}</span>${b(o.refPump, 'Refill pump')}${b(o.buzz, 'Buzzer')}${warn.join('')}`;
+  $('read').innerHTML = `<span>Phase <b>${world.phase}</b> fire</span><span>Room <b>${world.temp.toFixed(1)} °C</b> · ${Math.round(world.hum)}%</span><span>Gas <b>${world.gasPpm} ppm</b></span><span>Tank <b>${Math.round(world.tank)}%</b> (${Math.round(world.tank * TANK_LITRES * 10)} mL)</span>${b(o.sprPump, 'Sprinkler pump')}<span>Sprayed ${spray}</span>${b(o.refPump, 'Refill pump')}${b(o.buzz, 'Buzzer')}${world.siphoningS ? '<span class="bad">Siphon: tank draining through the sprinkler tube (pump OFF)</span>' : ''}${world.siphoningR ? '<span class="bad">Siphon: tank filling through the refill tube (pump OFF)</span>' : ''}${warn.join('')}`;
   const fb = $('bFire'); fb.textContent = world.flameVisible ? 'Put out fire' : 'Ignite fire'; fb.classList.toggle('on', world.flameVisible);
 }
 
@@ -918,7 +925,11 @@ $('bGlow').onclick = e => { glowOn = !glowOn; e.currentTarget.setAttribute('aria
 // ---------- main loop ----------
 let testDriving = false;
 let last = performance.now(), hudT = 0;
-const step = sec => { const o = hw.evaluate(); world.sprPump = o.sprPump; world.refPump = o.refPump; world.step(sec); if (rt.state === 'running') maybeLog(o); };
+const step = sec => {
+  const o = hw.evaluate(); world.sprPump = o.sprPump; world.refPump = o.refPump;
+  const f = hw.faults; world.siphonS = !!f.siphonS; world.holeS = !!f.holeS; world.siphonR = !!f.siphonR; world.holeR = !!f.holeR;
+  world.step(sec); if (rt.state === 'running') maybeLog(o);
+};
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!testDriving) { if (rt.state === 'running') rt.advance(dt * 1000 * speed, step); else step(dt * speed); } // a self-test drives time itself

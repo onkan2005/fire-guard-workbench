@@ -86,6 +86,13 @@ the relay trigger jumper on **H**, and **pump motor noise** that garbles the I2C
 The wiring ones move the real jumpers. **Load the dry-test code** runs the sketch from the Tests page, which releases the relay pins
 for OFF and re-syncs the LCD.
 
+**Water (tubes)**: the **siphon**. The small pumps don't seal, so once a pump has filled its tube, water keeps flowing through
+it with the pump OFF when the tube's end is lower than the water it comes from: switch on "Sprinkler tube end below the tank's
+water line" and the tank drains by itself after a spray (a dribble at the nozzle), or "Refill water source higher than the tank"
+and it keeps filling. The fix is a **1 mm air hole at the tube's highest point** (shown as a dark ring on the tube): when the pump
+stops, air comes in, the water in the tube falls back and the siphon breaks within a second; while it pumps, a tiny squirt
+falls back into the tank. Make it with a heated pin, right above the tank (or above the water source for the refill tube).
+
 ## Tests page
 
 The **Tests** page (top bar) has the dry-test sketch (no water yet: pretend tank level, a dry pump never runs more than 3 s,

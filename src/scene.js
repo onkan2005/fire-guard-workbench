@@ -148,6 +148,15 @@ function buildDiorama(scene) {
   for (const c of [refillCurve, sprCurve]) g.add(shadow(new THREE.Mesh(new THREE.TubeGeometry(c, 80, 2.2, 10), tubeMat)));
   const pulses = curve => Array.from({ length: 9 }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(1.7, 10, 8), new THREE.MeshBasicMaterial({ color: '#58b7ff' })); m.visible = false; g.add(m); return m; });
   const flowR = pulses(), flowS = pulses();
+  // air holes (siphon breakers) at each tube's highest point over its own water: shown when fitted (Faults panel)
+  const holeAt = { S: V(T.x - 12, Y0 + T.h + 10, T.z + 12), R: V(B.x + 20, 105, -300) };
+  const holes = {}, squirts = {};
+  for (const k of ['S', 'R']) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.1, 0.9, 8, 20), mat('#1b2430')); ring.position.copy(holeAt[k]); ring.rotation.x = Math.PI / 2; ring.visible = false; g.add(ring); holes[k] = ring;
+    const geo = new THREE.BufferGeometry(); const pos = new Float32Array(16 * 3); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#7cc8ff', size: 1.8, transparent: true, depthWrite: false })); pts.frustumCulled = false; pts.visible = false; g.add(pts);
+    squirts[k] = { pts, pos, ph: Array.from({ length: 16 }, (_, i) => i / 16), dir: Array.from({ length: 16 }, () => Math.random() * Math.PI * 2) };
+  }
 
   // house (cutaway: no front wall, see-through roof)
   const H = { x: 110, z: -310, w: 170, d: 120, h: 90 };
@@ -228,8 +237,15 @@ function buildDiorama(scene) {
     // pumps + flow
     pumpR.rotation.y += o.refPump ? dt * 30 : 0; pumpS.rotation.y += o.sprPump ? dt * 30 : 0;
     const flowing = (list, curve, on, speed) => list.forEach((m, i) => { m.visible = on; if (on) m.position.copy(curve.getPointAt((time * speed + i / list.length) % 1)); });
-    flowing(flowR, refillCurve, o.refPump, 0.35); flowing(flowS, sprCurve, w.spraying, 0.45);
+    // a siphon moves water slowly through the stopped pump and its tube
+    flowing(flowR, refillCurve, o.refPump || w.siphoningR, o.refPump ? 0.35 : 0.1); flowing(flowS, sprCurve, w.spraying || w.siphoningS, w.spraying ? 0.45 : 0.12);
+    // air holes: a ring on the tube; while its pump runs, a tiny squirt falls back into the water below
+    for (const [k, on, pumping] of [['S', w.holeS, w.spraying], ['R', w.holeR, o.refPump && w.pumpPower]]) {
+      holes[k].visible = !!on; const s = squirts[k]; s.pts.visible = !!(on && pumping);
+      if (s.pts.visible) { const p0 = holeAt[k]; for (let i = 0; i < 16; i++) { s.ph[i] = (s.ph[i] + dt * 1.6) % 1; const tt = s.ph[i] * 0.55, r = 6 * tt; s.pos.set([p0.x + Math.cos(s.dir[i]) * r, p0.y + 3 + 14 * tt - 60 * tt * tt, p0.z + Math.sin(s.dir[i]) * r], i * 3); } s.pts.geometry.attributes.position.needsUpdate = true; }
+    }
     // sprinkler drops: a downward cone over the fire, clear of the walls and the sensors
+    if (w.siphoningS) { acc += 30 * dt; while (acc >= 1) { acc--; const i = dOn.indexOf(0); if (i < 0) break; dOn[i] = 1; dpos.set([110 + (Math.random() - 0.5) * 3, Y0 + 79, -310 + (Math.random() - 0.5) * 3], i * 3); dvel.set([(Math.random() - 0.5) * 6, -8 - Math.random() * 6, (Math.random() - 0.5) * 6], i * 3); } } // a dribble from the nozzle
     if (w.spraying) { acc += 160 * dt; while (acc >= 1) { acc--; const i = dOn.indexOf(0); if (i < 0) break; dOn[i] = 1; const a = Math.random() * Math.PI * 2, sp = 12 + Math.random() * 48; dpos.set([110, Y0 + 79, -310], i * 3); dvel.set([Math.cos(a) * sp, -30 - Math.random() * 40, Math.sin(a) * sp], i * 3); } }
     for (let i = 0; i < DN; i++) {
       if (!dOn[i]) { dpos[i * 3 + 1] = -9999; continue; }

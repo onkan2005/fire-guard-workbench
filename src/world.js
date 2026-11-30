@@ -12,12 +12,22 @@ const SPRAY_PCT_PER_S = PUMP_ML_PER_S / (TANK_LITRES * 1000) * 100;  // tank % t
 export const TANK_HEIGHT_MM = 133, TANK_FULL_MM = 115, TANK_FACE_MM = 150;
 // Speed of sound (m/s) at an air temperature in °C. The firmware uses the same formula at AIR_TEMP_C = 28.
 export const soundSpeed = c => 331.3 + 0.606 * c;
+// Siphon: the small pumps don't seal, so once a pump has filled its tube, water keeps flowing through it with the pump
+// OFF whenever the tube's end is lower than the water it comes from. A 1 mm air hole at the tube's highest point lets
+// air in when the pump stops, the water in the tube falls back and the siphon breaks within about a second.
+const SIPHON_ML_PER_S = 8;        // gravity flow through a stopped pump and its tube (a dribble, not a spray)
+const SIPHON_PCT_PER_S = SIPHON_ML_PER_S / (TANK_LITRES * 1000) * 100;
+const HOLE_BREAK_S = 0.8;         // with the air hole, the tube empties this long after the pump stops
 export class World {
   constructor() { this.reset(); }
   reset() {
     Object.assign(this, {
       temp: AMB, hum: 62, fire: false, hp: 0, intensity: 70, gasLeak: 50, smoke: 0, tank: 70, sprPump: false, refPump: false, pumpPower: true,
       overflow: 0, dry: 0, t: 0, phase: 'before', sprayL: 0, lastSprayL: 0, totalSprayL: 0, refilledL: 0,
+      // siphon (set from the Faults panel each step): tube end below the water / air hole fitted, per tube
+      siphonS: false, holeS: false, siphonR: false, holeR: false,
+      primedS: 0, primedR: 0,           // seconds of water left standing in each tube (0 = empty, air in it)
+      siphoningS: false, siphoningR: false, siphonedL: 0,
     });
   }
   get flameVisible() { return this.fire && this.hp > 0; }
@@ -39,6 +49,16 @@ export class World {
     } else if (this.sprayL > 0) { this.lastSprayL = this.sprayL; this.sprayL = 0; }
     this.dry = this.sprPump && this.pumpPower && !spray ? this.dry + dt : 0;
     if (this.refPump && this.pumpPower) { const before = this.tank; this.tank += 3.5 * dt; if (this.tank > 100) { this.overflow += (this.tank - 100); this.tank = 100; } this.refilledL += (this.tank - before) * TANK_LITRES / 100; }
+    // ---- siphons: water keeps flowing through a filled tube with its pump OFF, unless the air hole breaks it ----
+    const refilling = this.refPump && this.pumpPower;
+    if (spray) this.primedS = 1e9; else if (this.holeS) this.primedS = Math.max(0, Math.min(this.primedS, HOLE_BREAK_S) - dt);
+    if (refilling) this.primedR = 1e9; else if (this.holeR) this.primedR = Math.max(0, Math.min(this.primedR, HOLE_BREAK_S) - dt);
+    this.siphoningS = !spray && this.siphonS && this.primedS > 0 && this.tank > 0.3;
+    this.siphoningR = !refilling && this.siphonR && this.primedR > 0;
+    if (this.siphoningS) { const out = Math.min(this.tank, SIPHON_PCT_PER_S * dt); this.tank -= out; this.siphonedL += out * TANK_LITRES / 100; }
+    if (this.siphoningR) { this.tank += SIPHON_PCT_PER_S * dt; if (this.tank > 100) { this.overflow += this.tank - 100; this.tank = 100; } }
+    if (!this.siphonS && !spray) this.primedS = Math.max(0, Math.min(this.primedS, HOLE_BREAK_S) - dt);   // tube end above the water: it just empties
+    if (!this.siphonR && !refilling) this.primedR = Math.max(0, Math.min(this.primedR, HOLE_BREAK_S) - dt);
     this.overflow = Math.max(0, this.overflow - 2 * dt);
     const smokeTarget = fl ? 260 * this.hp / 100 : 0;
     this.smoke += (smokeTarget - this.smoke) * Math.min(1, 0.35 * dt);

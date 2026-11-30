@@ -545,6 +545,22 @@ void loop() { delay(1000); }
         ok('Flame sensor DO wire loose: GPIO27 pull-up reads no flame (no blinking fire, no sprinkler)', red === 0 && spr === 0, `red ${red}, sprinkler ${spr}`);
         loadWires(snap);
       }
+      { // siphon: after a spray the sprinkler tube keeps draining the tank with the pump off; the air hole stops it
+        const pumpsOffAfterSpray = async () => {
+          fg.world.reset(); fg.world.tank = 90; fg.rt.stop(); await wait(50); await fg.run(); await fg.simulate(3000);
+          fg.world.ignite(); await fg.simulate(1500); fg.world.extinguish();
+          let off = 0; for (let i = 0; i < 160 && off < 12; i++) { await fg.simulate(250); off = (o().sprPump || o().refPump) ? 0 : off + 1; }
+          const t0 = fg.world.tank, s0 = fg.world.siphonedL; await fg.simulate(10000); return { drop: t0 - fg.world.tank, ml: (fg.world.siphonedL - s0) * 1000 };
+        };
+        await tog('b:siphonS', true);
+        const noHole = await pumpsOffAfterSpray();
+        ok('Siphon: with the pump OFF the sprinkler tube keeps draining the tank', noHole.drop > 8 && noHole.ml > 50, `${noHole.drop.toFixed(1)} %, ${noHole.ml.toFixed(0)} mL`);
+        await tog('b:holeS', true);
+        const hole = await pumpsOffAfterSpray();
+        ok('Air hole at the top of the sprinkler tube stops the siphon', hole.drop < 1 && hole.ml < 5, `${hole.drop.toFixed(1)} %, ${hole.ml.toFixed(0)} mL`);
+        ok('Faults panel lists the siphon faults and the air-hole fixes', ['b:siphonS', 'b:siphonR', 'b:holeS', 'b:holeR'].every(k => document.querySelector(`[data-fault="${k}"]`)));
+        await tog('b:holeS', false); await tog('b:siphonS', false);
+      }
       document.getElementById('faultReset').click(); await wait(50);
       ok('All off resets every fault', Object.values(fg.hw.faults).every(v => !v) && /all off/.test(document.querySelector('#faults summary').textContent));
       fg.rt.stop(); fg.world.reset();
