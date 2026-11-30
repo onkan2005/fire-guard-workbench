@@ -165,7 +165,7 @@ export class Hardware {
     for (const w of this.wires) for (const p of [w.a, w.b]) ends[p] = (ends[p] || 0) + 1;
     for (const [p, n] of Object.entries(ends)) if (n > 1) {
       const id = p.split('.')[0], name = PIN_GPIO[p] !== undefined ? 'GPIO' + PIN_GPIO[p] : this.label[p] || p;
-      add('warn', id, `${name} has ${n} jumpers on one pin, which won't fit on the real board. Run one jumper to a breadboard row (SDA/SCL, 6V+/6V−, or a power rail) and plug the others into the same row.`);
+      add('warn', id, `${name} has ${n} jumpers on one pin, which won't fit on the real board. Run one jumper to a breadboard row (6V+/6V− or a power rail) and plug the others into the same row. I2C needs no row: the LCD has GPIO21/22 to itself and the servo shield uses GPIO18/23.`);
     }
     const NEED5 = { us: 'the HC-SR04 needs 5 V and will not echo reliably', mq2: 'its heater needs 5 V, readings will be far too low', lcd: 'the text will be very faint' };
     for (const d of PARTS) {
@@ -249,4 +249,6 @@ for (let k = 1; k <= 4; k++) DRIVERS['probe.P' + k] = (hw, seen, env, worst) => 
 // Weak drivers: pull-up resistors only set the level when nothing stronger drives the line
 const WEAK = {};
 for (let k = 1; k <= 4; k++) for (const s of ['A', 'B']) WEAK['pull.' + s + k] = (hw, seen) => { const v = hw.netV('pull.VCC', seen); return v != null && v >= 2.5 ? v : null; };
+// I2C: the LCD backpack (4.7k) and the PCA9685 boards (10k) pull SDA and SCL up to their VCC, so an idle bus reads HIGH
+for (const id of ['lcd', 'pca', 'pcas']) for (const s of ['SDA', 'SCL']) WEAK[id + '.' + s] = (hw, seen) => { const v = hw.vcc(id, seen); return v ? v : null; };
 for (let i = 0; i < 17; i++) DRIVERS['sr.Q' + i] =(hw, seen, env, worst) => { const v = hw.vcc('sr', seen, worst); if (!v) return null; return worst || hw.sr.out[i] ? v : 0; };

@@ -20,8 +20,7 @@ export async function run(only = SECTIONS) {
   const backup = localStorage.getItem(KEY), backupChecklist = localStorage.getItem('fireguard-checklist-v1');
   const lcd = () => fg.hw.lcd.rows.map(r => r.trimEnd());
   const out = () => fg.hw.evaluate();
-  const lit = () => out().leds.map((on, i) => on ? LED_SPEC[i].g + ':' + LED_SPEC[i].name : null).filter(Boolean);
-  const litIn = g => lit().filter(s => s.startsWith(g + ':')).map(s => s.split(':')[1]);
+  const litIn = g => { const x = fg.indicators(out()).find(i => i.gr.key === g); return x && x.name ? [x.name] : []; }; // colour the RGB LED of that row shows
   const serial = () => [...$('serial').children].map(d => d.textContent).join('\n'); // works even while the tab is hidden
   const issues = () => fg.hw.issues;
   const hasIssue = (txt, level) => issues().some(i => i.msg.includes(txt) && (!level || i.level === level));
@@ -64,14 +63,11 @@ export async function run(only = SECTIONS) {
       ok('Reference wiring has no errors or warnings', !issues().some(i => i.level !== 'info'), issues().map(i => i.msg));
       ok('Checks badge is empty', $('chkBadge').textContent === '');
       const buzz = fg.parts.get('buzz').group, prev = buzz.position.clone();
-      buzz.position.copy(fg.parts.get('panel').group.position); buzz.updateMatrixWorld(true);
-      ok('Overlap guard detects a board on top of another', fg.overlapping('buzz') === 'panel', fg.overlapping('buzz'));
+      buzz.position.copy(fg.parts.get('rgb').group.position); buzz.updateMatrixWorld(true);
+      ok('Overlap guard detects a board on top of another', fg.overlapping('buzz') === 'rgb', fg.overlapping('buzz'));
       buzz.position.copy(prev); buzz.updateMatrixWorld(true);
       const noOverlap = () => [...fg.parts.keys()].filter(id => fg.parts.get(id).group.visible).every(id => !fg.overlapping(id));
       ok('Default layout has no overlapping boards', noOverlap());
-      fg.setOption('leds', 'rgb'); fg.setOption('level', 'probes');
-      ok('RGB + probes layout has no overlapping boards', noOverlap());
-      fg.setOption('leds', 'single'); fg.setOption('level', 'ultrasonic'); wireAll();
     }
 
     if (only.includes('firmware')) {
@@ -178,21 +174,30 @@ export async function run(only = SECTIONS) {
     }
 
     if (only.includes('leds')) {
-      section = 'Shift registers & LEDs';
+      section = 'RGB LEDs & servo shield';
       wireAll(); fg.world.reset();
-      await runCode(DEFAULT_SKETCH, 2500);
-      const o = out();
-      ok('Latched 74HC595 outputs match the lit LEDs', o.leds.every((on, i) => on === !!fg.hw.sr.out[i]), fg.hw.sr.out.slice(0, 17).join(''));
-      const perRow = g => o.leds.filter((on, i) => on && LED_SPEC[i].g === g).length;
-      ok('One LED per always-on row (SPR, TANK, FUME)', perRow('SPR') === 1 && perRow('TANK') === 1 && perRow('FUME') === 1, { SPR: perRow('SPR'), TANK: perRow('TANK'), FUME: perRow('FUME') });
+      const ind = () => [...$('leds').querySelectorAll('li')].map(li => li.querySelector('.lm').textContent);
+      let r = await runCode(DEFAULT_SKETCH, 3000);
+      ok('Firmware drives the PCA9685 on Wire1 (SDA 18, SCL 23), the LCD on Wire (21, 22)', /Adafruit_PWMServoDriver\(0x40, Wire1\)/.test(DEFAULT_SKETCH) && /Wire1\.begin\(18, 23\)/.test(DEFAULT_SKETCH) && /Wire\.begin\(21, 22\)/.test(DEFAULT_SKETCH));
+      ok('Compiles and runs with no [sim] warnings', r.state === 'running' && !/\[sim\]/.test(r.serial), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
+      ok('Idle: sprinkler blue, fume green, fire off', /^Blue/.test(ind()[0]) && /^Green/.test(ind()[4]) && /^off/.test(ind()[3]), ind());
       ok('LED indicator panel text matches', /Sprinkler pump\s*Blue · standby/.test($('leds').innerText), $('leds').innerText.replace(/\n/g, ' '));
-      const r = await runCode('#define D 23\n#define C 18\n#define L 13\nvoid setup(){ pinMode(D,OUTPUT); pinMode(C,OUTPUT); pinMode(L,OUTPUT); digitalWrite(L,LOW); shiftOut(D,C,MSBFIRST,0x01); shiftOut(D,C,MSBFIRST,0x00); shiftOut(D,C,MSBFIRST,0x81); digitalWrite(L,HIGH); }\nvoid loop(){ delay(1000); }\n', 200);
-      const bits = fg.hw.sr.out.slice(0, 17).map(b => b ? 1 : 0).join('');
-      ok('shiftOut() fills the chain in the right order (Q0, Q7, Q16)', bits === '10000001000000001', bits);
-      await withWires(l => drop(l, 'sr.CLOCK', 'esp.18'), async () => {
-        await runCode(DEFAULT_SKETCH, 2500);
-        ok('CLOCK unplugged → LEDs never change', fg.hw.sr.out.every(b => !b), fg.hw.sr.out.slice(0, 17).join(''));
+      fg.world.intensity = 80; fg.world.ignite(); await sim(8000);
+      ok('Fire: sprinkler green, fume red, fire class lit', /^Green/.test(ind()[0]) && /^Red/.test(ind()[4]) && !/^off/.test(ind()[3]), ind());
+      const seen = new Set(); fg.world.extinguish(); fg.world.temp = 80; for (let i = 0; i < 40; i++) { await sim(500); seen.add(ind()[3].split(' ')[0]); }
+      ok('Fire class shows orange/yellow as real mixed colours while cooling', seen.has('Orange') || seen.has('Yellow'), [...seen]);
+      fg.world.reset(); await sim(2500);
+      const classes = []; for (const t of [40, 50, 60, 70, 80]) { for (let i = 0; i < 12; i++) { fg.world.temp = t; await sim(250); } classes.push(ind()[3].split(' ')[0]); }
+      ok('Fire classes show green, blue, yellow, orange, red (team-tested colour values)', classes.join() === 'Green,Blue,Yellow,Orange,Red', classes);
+      ok('Firmware uses the tested values', /YELLOW\[3\] = \{255, 50, 0\}/.test(DEFAULT_SKETCH) && /ORANGE\[3\] = \{255, 15, 0\}/.test(DEFAULT_SKETCH) && /BLUE\[3\]   = \{0, 0, 255\}/.test(DEFAULT_SKETCH));
+      fg.world.reset();
+      await withWires(l => drop(l, 'pcas.SDA', 'esp.18'), async () => {
+        r = await runCode(DEFAULT_SKETCH, 2500);
+        ok('Shield SDA unplugged: no PCA9685 answers, LEDs stay off', /no PCA9685 answered/.test(r.serial) && ind().every(x => /^off/.test(x)), ind());
       });
+      r = await runCode(DEFAULT_SKETCH.replace('  Wire1.begin(18, 23);', ''), 2000);
+      ok('Forgetting Wire1.begin() is reported', /Wire1\.begin\(sda, scl\) was never called/.test(r.serial), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
+      fg.rt.stop(); fg.world.reset();
     }
 
     if (only.includes('miswiring')) {
@@ -207,9 +212,8 @@ export async function run(only = SECTIONS) {
         ['Pump wired straight to the battery', l => drop(l, 'relay.NO1', 'pumpS.P').concat([{ a: 'pumpS.P', b: 'psu.VCC' }]), 'always on', 'warn'],
         ['Battery − not joined to ESP32 GND', l => drop(l, 'rail.BATN_3', 'rail.GND_10'), 'not joined to the ESP32 GND', 'warn'],
         ['Battery + on the ESP32 5V', l => l.concat([{ a: 'psu.VCC', b: 'rail.5V_8' }]), 'Battery + is joined', 'warn'],
-        ['SDA/SCL swapped', l => drop(drop(l, 'lcd.SDA', 'rail.SDA_1'), 'lcd.SCL', 'rail.SCL_1').concat([{ a: 'lcd.SDA', b: 'rail.SCL_1' }, { a: 'lcd.SCL', b: 'rail.SDA_1' }]), 'swapped', 'warn'],
-        ['Two jumpers on one ESP32 pin', l => l.concat([{ a: 'pca.SDA', b: 'esp.21' }]), 'jumpers on one pin', 'warn'],
-        ['LED panel GND missing', l => drop(l, 'panel.GND', 'rail.GND_11'), 'GND bus is not connected', 'warn'],
+        ['SDA/SCL swapped', l => drop(drop(l, 'lcd.SDA', 'esp.21'), 'lcd.SCL', 'esp.22').concat([{ a: 'lcd.SDA', b: 'esp.22' }, { a: 'lcd.SCL', b: 'esp.21' }]), 'swapped', 'warn'],
+        ['Two jumpers on one ESP32 pin', l => l.concat([{ a: 'buzz.P', b: 'esp.21' }]), 'jumpers on one pin', 'warn'],
         ['Divider GND missing', l => drop(l, 'div.GND', 'rail.GND_3'), 'Divider GND is not connected', 'warn'],
         ['Module with VCC but no GND', l => drop(l, 'dht.GND', 'rail.GND_1'), 'GND is not connected', 'warn'],
         ['Using a flash pin', l => l.concat([{ a: 'buzz.P', b: 'esp.SD0' }]), 'flash', 'error'],
@@ -220,7 +224,7 @@ export async function run(only = SECTIONS) {
         const r = await runCode(DEFAULT_SKETCH, 2500);
         ok('DHT DATA unplugged → runtime NaN warning', /DHT on GPIO4: no sensor answered/.test(r.serial), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
       });
-      await withWires(l => drop(drop(l, 'lcd.SDA', 'rail.SDA_1'), 'lcd.SCL', 'rail.SCL_1').concat([{ a: 'lcd.SDA', b: 'rail.SCL_1' }, { a: 'lcd.SCL', b: 'rail.SDA_1' }]), async () => {
+      await withWires(l => drop(drop(l, 'lcd.SDA', 'esp.21'), 'lcd.SCL', 'esp.22').concat([{ a: 'lcd.SDA', b: 'esp.22' }, { a: 'lcd.SCL', b: 'esp.21' }]), async () => {
         const r = await runCode(DEFAULT_SKETCH, 2500);
         ok('Swapped I2C → LCD stays blank + warning', lcd().every(x => !x.trim()) && /nothing answered/.test(r.serial), lcd());
       });
@@ -353,32 +357,23 @@ void loop() { delay(1000); }
     if (only.includes('inspect')) {
       section = 'Inspect';
       wireAll();
-      for (const id of ['sr', 'panel', 'div', 'div2', 'esp', 'relay', 'us']) {
+      for (const id of ['pcas', 'rgb', 'div', 'div2', 'esp', 'relay', 'us', 'lcd']) {
         fg.insp.open(id);
         ok(`Inspect ${id} opens its card`, !$('inspector').hidden && document.querySelector('.stage').classList.contains('inspecting'));
         fg.insp.close(false);
+        ok(`Closing ${id} restores the view`, $('inspector').hidden && !document.querySelector('.stage').classList.contains('inspecting'));
       }
-      fg.insp.open('sr');
-      ok('Driver offers 8 signal buttons', document.querySelectorAll('#inspector [data-grp]').length === 8);
-      fg.insp.setGroup('clock');
-      ok('Picking "Clock" highlights it', document.querySelector('#inspector [data-grp].on').dataset.grp === 'clock');
-      ok('Schematic dims the other signals', document.querySelectorAll('.schem .sg.dim').length >= 2);
-      fg.insp.close(false);
-      ok('Closing restores the view', $('inspector').hidden && !document.querySelector('.stage').classList.contains('inspecting'));
-      fg.insp.open('panel', 'FIRE');
-      ok('Panel row view lists only that row', document.querySelectorAll('#insLeds > span').length === 5, document.querySelectorAll('#insLeds > span').length);
-      fg.insp.close(false);
     }
 
     if (only.includes('trace')) {
       section = 'Trace';
       wireAll();
-      const w = fg.hw.wires.find(x => x.a === 'sr.DATA');
+      const w = fg.hw.wires.find(x => x.a === 'pcas.SDA');
       fg.traceWire(w.id); await sim(50);
       ok('Clicking a wire spotlights only that wire', fg.wires.traced && fg.wires.traced.size === 1);
       const faded = [...fg.wires.items.values()].filter(it => it.w.id !== w.id).every(it => it.material.opacity < 0.1 && it.material.transparent);
       ok('All other wires fade', faded);
-      ok('Trace bar names both ends', /ESP32 23/.test($('tracebar').innerText) && /LED driver DATA/.test($('tracebar').innerText), $('tracebar').innerText.replace(/\n/g, ' '));
+      ok('Trace bar names both ends', /ESP32 18/.test($('tracebar').innerText) && /Servo shield SDA/.test($('tracebar').innerText), $('tracebar').innerText.replace(/\n/g, ' '));
       fg.traceNet('esp.GND1'); await sim(50);
       ok('Whole GND connection highlights many wires', fg.wires.traced.size > 10, fg.wires.traced.size);
       fg.clearTrace(); await sim(50);
@@ -399,82 +394,28 @@ void loop() { delay(1000); }
     }
 
     if (only.includes('options')) {
-      section = 'Build options';
+      section = 'The build';
       const visible = () => [...fg.parts.values()].filter(p => p.group.visible).map(p => p.id);
-      const total = () => guideFor(fg.options).reduce((n, s) => n + s.wires.length, 0);
-      const ind = () => [...$('leds').querySelectorAll('li')].map(li => li.querySelector('.lm').textContent);
-      { // every build option: no pin or hole takes more than one jumper (shared signals meet in a breadboard row)
-        const bad = [];
-        for (const leds of ['single', 'rgb']) for (const board of ['breakout', 'shield']) for (const level of ['ultrasonic', 'probes']) {
-          const n = {};
-          for (const st of guideFor({ leds, board, level })) for (const w of st.wires) for (const p of w.slice(0, 2)) n[p] = (n[p] || 0) + 1;
-          for (const [p, c] of Object.entries(n)) if (c > 1) bad.push(`${leds}/${board}/${level}: ${p} ×${c}`);
-        }
-        ok('Every build: one jumper per pin (I2C and pump battery go through breadboard rows)', !bad.length, bad);
-      }
-      wireAll(); fg.world.reset();
-      // RGB LEDs + PCA9685
-      fg.setOption('leds', 'rgb');
-      ok('RGB: PCA9685 + RGB panel shown, 74HC595 + 17-LED panel hidden', visible().includes('pca') && visible().includes('rgb') && !visible().includes('sr') && !visible().includes('panel'), visible());
-      ok('RGB: its wiring was added and the guide is complete', $('progTxt').textContent === `${total()} / ${total()} connections`, $('progTxt').textContent);
-      ok('RGB: no wiring errors or warnings', !issues().some(i => i.level !== 'info'), issues().filter(i => i.level !== 'info').map(i => i.msg));
-      ok('RGB: code switched to the PCA9685 firmware', /Adafruit_PWMServoDriver pwm/.test(fg.editor.value) && !/shiftOut/.test(fg.editor.value));
-      let r = await runCode(fg.editor.value, 3000);
-      ok('RGB: compiles and runs with no [sim] warnings', r.state === 'running' && !/\[sim\]/.test(r.serial), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
-      ok('RGB idle: sprinkler blue, fume green, fire off', /^Blue/.test(ind()[0]) && /^Green/.test(ind()[4]) && /^off/.test(ind()[3]), ind());
-      fg.world.intensity = 80; fg.world.ignite(); await sim(8000);
-      ok('RGB fire: sprinkler green, fume red, fire class lit', /^Green/.test(ind()[0]) && /^Red/.test(ind()[4]) && !/^off/.test(ind()[3]), ind());
-      const seen = new Set(); fg.world.extinguish(); fg.world.temp = 80; for (let i = 0; i < 40; i++) { await sim(500); seen.add(ind()[3].split(' ')[0]); }
-      ok('RGB: fire class shows orange/yellow as real mixed colours while cooling', seen.has('Orange') || seen.has('Yellow'), [...seen]);
-      fg.world.reset(); await sim(2500);
-      const classes = []; for (const t of [40, 50, 60, 70, 80]) { for (let i = 0; i < 12; i++) { fg.world.temp = t; await sim(250); } classes.push(ind()[3].split(' ')[0]); }
-      ok('RGB: fire classes show green, blue, yellow, orange, red (team-tested colour values)', classes.join() === 'Green,Blue,Yellow,Orange,Red', classes);
-      ok('RGB: firmware uses the tested values', /YELLOW\[3\] = \{255, 50, 0\}/.test(fg.editor.value) && /ORANGE\[3\] = \{255, 15, 0\}/.test(fg.editor.value) && /BLUE\[3\]   = \{0, 0, 255\}/.test(fg.editor.value));
-      // the same chip on an Uno-size servo shield, chosen from the part's Replace menu
-      fg.world.reset(); fg.rt.stop();
-      const codeBefore = fg.editor.value;
-      ok('PCA9685 board option shows only with RGB LEDs', !!document.querySelector('[data-opt="board"]'));
-      fg.selectPart('pca');
-      const swap = document.querySelector('#selbar [data-swap="board:shield"]');
-      ok('Selected PCA9685 offers “Replace” with the servo shield', !!swap && !!document.querySelector('#selbar [data-swap="leds:single"]'));
-      swap.click();
-      ok('Shield: servo shield shown, breakout hidden, RGB panel kept', visible().includes('pcas') && !visible().includes('pca') && visible().includes('rgb'), visible());
-      ok('Shield: its wiring was added and the guide is complete', $('progTxt').textContent === `${total()} / ${total()} connections`, $('progTxt').textContent);
-      ok('Shield: no wiring errors or warnings', !issues().some(i => i.level !== 'info'), issues().filter(i => i.level !== 'info').map(i => i.msg));
-      ok('Shield: same firmware, code untouched', fg.editor.value === codeBefore);
-      ok('Shield: the shield is the selected part after replacing', /servo shield/i.test($('selbar').textContent));
-      ok('Shield: it does not overlap other boards', !fg.overlapping('pcas'), fg.overlapping('pcas'));
-      r = await runCode(fg.editor.value, 3000);
-      ok('Shield: compiles and runs with no [sim] warnings', r.state === 'running' && !/\[sim\]/.test(r.serial), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
-      ok('Shield idle: sprinkler blue, fume green', /^Blue/.test(ind()[0]) && /^Green/.test(ind()[4]), ind());
-      fg.world.intensity = 80; fg.world.ignite(); await sim(8000);
-      ok('Shield fire: sprinkler green, fume red, fire class lit', /^Green/.test(ind()[0]) && /^Red/.test(ind()[4]) && !/^off/.test(ind()[3]), ind());
-      ok('Shield: shopping list has the shield, not the breakout', bomFor(fg.options).some(i => i.id === 'pcashield') && !bomFor(fg.options).some(i => i.id === 'pca9685'));
-      fg.world.reset(); fg.setOption('board', 'breakout');
-      ok('Back to the breakout board', visible().includes('pca') && !visible().includes('pcas') && $('progTxt').textContent === `${total()} / ${total()} connections`);
-      // DIY probes
-      fg.world.reset(); fg.setOption('level', 'probes');
-      ok('Probes: probe stick + pull-up board shown, HC-SR04 hidden', visible().includes('probe') && visible().includes('pull') && !visible().includes('us') && !visible().includes('div2'), visible());
-      ok('Probes: guide complete, no errors or warnings', $('progTxt').textContent === `${total()} / ${total()} connections` && !issues().some(i => i.level !== 'info'), issues().filter(i => i.level !== 'info').map(i => i.msg));
-      r = await runCode(fg.editor.value, 2500);
-      ok('Probes: compiles and runs', r.state === 'running' && /PROBE_PIN/.test(fg.editor.value), r.compile.slice(0, 80));
-      const levels = [];
-      for (const [t, want] of [[97, 95], [70, 66], [40, 33]]) { fg.world.tank = t; await sim(500); const m = /TANK:(\d+)%/.exec(lcd()[1]); levels.push(`${t}%→${m && m[1]}`); ok(`Probes: ${t}% water reads ${want}%`, m && +m[1] === want, lcd()[1]); }
-      fg.world.tank = 15; await sim(500);
-      ok('Probes: below 1/3 the refill pump starts', out().refPump, `${Math.round(fg.world.tank)}% ${lcd()[1]}`);
-      await sim(25000);
-      ok('Probes: refill stops once the 95% wire is wet', !out().refPump && fg.world.tank >= 94, Math.round(fg.world.tank) + '%');
-      await withWires(l => drop(drop(l, 'probe.P2', 'pull.A2'), 'pull.B2', 'esp.33').concat([{ a: 'probe.P2', b: 'esp.33' }]), async () => {
-        ok('Probes: wire without the 470k pull-up is flagged', hasIssue('internal ~45k pull-up'), issues().map(i => i.msg));
-      });
-      await withWires(l => drop(l, 'probe.COM', 'esp.25').concat([{ a: 'probe.COM', b: 'rail.GND_14' }]), async () => {
-        ok('Probes: common wire on GND all the time is flagged (corrosion)', hasIssue('corrodes'), issues().map(i => i.msg));
-      });
-      // back to the default build
-      fg.setOption('leds', 'single'); fg.setOption('level', 'ultrasonic');
-      ok('Back to default: 74HC595 + HC-SR04 build restored', visible().includes('sr') && visible().includes('us') && !visible().includes('pca') && !visible().includes('pcas') && !visible().includes('probe'));
-      ok('Back to default: guide complete again', $('progTxt').textContent === `${total()} / ${total()} connections`, $('progTxt').textContent);
-      ok('Back to default: code is the 74HC595 + HC-SR04 firmware', /shiftOut/.test(fg.editor.value) && /pulseIn/.test(fg.editor.value));
+      ok('Build is fixed: 5 RGB LEDs + servo shield + HC-SR04', JSON.stringify(fg.options) === JSON.stringify({ leds: 'rgb', board: 'shield', level: 'ultrasonic' }), fg.options);
+      ok('Servo shield, RGB panel and HC-SR04 shown; 74HC595, LED panel, breakout and probes hidden', ['pcas', 'rgb', 'us', 'div2'].every(id => visible().includes(id)) && !['sr', 'panel', 'pca', 'probe', 'pull'].some(id => visible().includes(id)), visible());
+      ok('No build option buttons', !document.querySelector('[data-opt]') && /5 RGB LEDs/.test($('opts').innerText), $('opts').innerText);
+      fg.selectPart('pcas');
+      ok('No Replace menu on a part', !document.querySelector('#selbar [data-swap]') && !$('swapPart'));
+      fg.selectPart('us');
+      ok('No Replace menu on the HC-SR04 either', !document.querySelector('#selbar [data-swap]'));
+      const gw = guideFor(fg.options).flatMap(st => st.wires), has = (a, b) => gw.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+      ok('Guide: LCD SDA to GPIO21 and SCL to GPIO22, straight to the ESP32', has('lcd.SDA', 'esp.21') && has('lcd.SCL', 'esp.22'));
+      ok('Guide: servo shield SDA to GPIO18 and SCL to GPIO23 (its own bus)', has('pcas.SDA', 'esp.18') && has('pcas.SCL', 'esp.23'));
+      ok('Guide: no wire goes to a breadboard SDA/SCL row', !gw.some(w => w.slice(0, 2).some(q => /^rail\.S(DA|CL)/.test(q))));
+      { const n = {}; for (const w of gw) for (const q of w.slice(0, 2)) n[q] = (n[q] || 0) + 1;
+        const bad = Object.entries(n).filter(([, c]) => c > 1).map(([q, c]) => q + ' x' + c);
+        ok('One jumper per pin', !bad.length, bad); }
+      wireAll();
+      const g21 = fg.hw.net.members.get(fg.hw.net.of.get('esp.21')), g22 = fg.hw.net.members.get(fg.hw.net.of.get('esp.22'));
+      ok('Wired: GPIO21 joins only the LCD SDA, GPIO22 only the LCD SCL', g21.length === 2 && g21.includes('lcd.SDA') && g22.length === 2 && g22.includes('lcd.SCL'), [g21, g22]);
+      ok('Idle I2C lines read HIGH (pull-ups), not floating', fg.hw.netV('esp.21') > 3 && fg.hw.netV('esp.18') > 3, [fg.hw.netV('esp.21'), fg.hw.netV('esp.18')]);
+      ok('Shopping list has the servo shield, not the breakout or 74HC595', bomFor(fg.options).some(i => i.id === 'pcashield') && !bomFor(fg.options).some(i => i.id === 'pca9685') && !bomFor(fg.options).some(i => /74HC595/.test(i.name)));
+      fg.showPage('bench');
     }
 
     if (only.includes('calibration')) {
@@ -483,7 +424,7 @@ void loop() { delay(1000); }
       fg.showPage('cal');
       const calIds = () => [...document.querySelectorAll('#calPage [data-cal]')].map(c => c.dataset.cal);
       ok('Calibration page replaces the 3D bench', !$('calPage').hidden && getComputedStyle(document.querySelector('main.app')).display === 'none');
-      ok('Default build: HC-SR04, MQ-2, DHT22 automatic; flame sensor, LCD manual', ['us', 'mq2', 'dht', 'flame', 'lcd'].every(id => calIds().includes(id)) && !calIds().includes('probe'), calIds());
+      ok('Build: HC-SR04, MQ-2, DHT22 automatic; flame sensor, LCD, RGB colours manual', ['us', 'mq2', 'dht', 'flame', 'lcd', 'rgb'].every(id => calIds().includes(id)) && !calIds().includes('probe'), calIds());
       ok('Automatic cards are badged and have simulator buttons', ['us', 'mq2', 'dht'].every(id => document.querySelector(`#calPage [data-cal="${id}"] .badge.auto`) && document.querySelector(`#calPage [data-act^="${id}:"]`)));
       fg.showPage('bench');
       let r = await runCode(fg.editor.value, 2500);
@@ -527,12 +468,6 @@ void loop() { delay(1000); }
       await fg.serialSend('hello'); await sim(400);
       ok('Unknown text lists the commands', /Commands: clean, temp 29\.5, empty, full, dist, cal, reset/.test(serial()));
       fg.rt.stop(); fg.world.reset();
-      // probes build: no ultrasonic calibration, a manual card for the probe heights
-      fg.setOption('level', 'probes'); fg.showPage('cal');
-      ok('Probes build: probe-height card, no HC-SR04 card', calIds().includes('probe') && !calIds().includes('us'), calIds());
-      fg.setOption('leds', 'rgb'); fg.showPage('cal');
-      ok('RGB build: colour-tuning card', calIds().includes('rgb'), calIds());
-      fg.showPage('bench'); fg.setOption('leds', 'single'); fg.setOption('level', 'ultrasonic');
       r = await runCode(fg.editor.value, 2500);
       ok('Default firmware still compiles and runs with no [sim] warnings', r.state === 'running' && !/\[sim\]/.test(r.serial), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
       fg.rt.stop(); fg.nvs.clear();
@@ -613,10 +548,7 @@ void loop() { delay(1000); }
       ok('Checklist lists every item for the build', cards().length === bomFor(fg.options).length, cards().length);
       ok('Every item has a photo drop zone', [...cards()].every(c => c.querySelector('[data-ph]')));
       ok('Includes wires, passives and tools', ['Jumper wires male–female', '1N4007', '100 nF', '470 µF', 'Digital multimeter', '830-point breadboard'].every(t => names().some(n => n.includes(t))));
-      ok('Default build lists 74HC595 and HC-SR04, not PCA9685 or probes', names().some(n => n.includes('74HC595')) && names().some(n => n.includes('HC-SR04')) && !names().some(n => n.includes('PCA9685')) && !names().some(n => n.includes('DIY probes')));
-      fg.setOption('leds', 'rgb'); fg.setOption('level', 'probes');
-      ok('Switching options updates the checklist', names().some(n => n.includes('PCA9685')) && names().some(n => n.includes('DIY probes')) && !names().some(n => n.includes('74HC595 shift')));
-      fg.setOption('leds', 'single'); fg.setOption('level', 'ultrasonic');
+      ok('Build lists the servo shield and HC-SR04, not the 74HC595 or probes', names().some(n => n.includes('servo shield')) && names().some(n => n.includes('HC-SR04')) && !names().some(n => n.includes('74HC595')) && !names().some(n => n.includes('DIY probes')));
       const gotBox = () => document.querySelector('#shopPage input.got[data-item="dht22"]');
       const wasGot = gotBox().checked;
       const box = gotBox(); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));

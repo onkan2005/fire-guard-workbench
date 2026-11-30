@@ -3,7 +3,7 @@
 //          'rgb'    = 5 RGB LEDs on a PCA9685 16-channel PWM board (I2C, shares the LCD's wires)
 //   level: 'ultrasonic' = HC-SR04 above the tank
 //          'probes'     = DIY copper-wire probes in the tank (4 levels + a common wire)
-export function buildSketch({ leds = 'single', level = 'ultrasonic' } = {}) {
+export function buildSketch({ leds = 'rgb', level = 'ultrasonic' } = {}) { // defaults = the team's build (RGB + servo shield + HC-SR04)
   const RGB = leds === 'rgb', PROBES = level === 'probes';
   return String.raw`// Fire Guard: ESP32 fire detection, auto-sprinkler and tank refill
 // Board: ESP32 Dev Module. Libraries: DHT sensor library, LiquidCrystal I2C${RGB ? ', Adafruit PWM Servo Driver' : ''}.
@@ -73,7 +73,7 @@ const float AIR_TEMP_C    = 28.0; // room temperature, for the speed of sound (3
 
 DHT dht(DHT_PIN, DHT22);
 LiquidCrystal_I2C lcd(0x27, 20, 4);
-${RGB ? 'Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);\n' : ''}
+${RGB ? 'Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40, Wire1);  // servo shield on its own I2C bus (Wire1), the LCD keeps 21/22\n' : ''}
 float temperature = 28;
 float humidity = 60;
 int gasPpm = 0;
@@ -137,10 +137,11 @@ ${PROBES ? '' : `  tankEmptyCm = prefs.getFloat("tankEmpty", TANK_EMPTY_CM);
   tankFullCm = prefs.getFloat("tankFull", TANK_FULL_CM);
 `}
   dht.begin();
-  Wire.begin(21, 22);
+  Wire.begin(21, 22);             // LCD on the ESP32's own I2C pins: SDA 21, SCL 22
   lcd.init();
   lcd.backlight();
-${RGB ? `  pwm.begin();
+${RGB ? `  Wire1.begin(18, 23);            // second I2C bus for the servo shield: SDA 18, SCL 23
+  pwm.begin();
   pwm.setPWMFreq(1000);           // 1 kHz: no visible flicker
   for (int i = 0; i < 5; i++) setRGB(i, OFF);` : `  pinMode(SR_DATA, OUTPUT);
   pinMode(SR_CLOCK, OUTPUT);
@@ -381,6 +382,6 @@ export const DEFAULT_SKETCH = buildSketch();
 
 // Fingerprints of every earlier default sketch (all build options). A saved copy that matches one was never
 // edited, so on load it is upgraded to the current default firmware.
-const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', '92b2b3ce', '31c8b4a0']);
+const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991','92b2b3ce', '31c8b4a0']);
 export const sketchHash = s => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; } return x.toString(16).padStart(8, '0'); };
 export const isOldDefault = code => OLD_DEFAULTS.has(sketchHash(code));

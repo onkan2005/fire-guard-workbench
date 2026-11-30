@@ -114,7 +114,7 @@ void setRelay(int idx, bool on) {
 
 DHT dht(DHT_PIN, DHT22);
 LiquidCrystal_I2C lcd(0x27, 20, 4);
-Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40);
+Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40, Wire1);  // servo shield on its own I2C bus (Wire1), the LCD keeps 21/22
 
 float temperature = 28;
 float humidity = 60;
@@ -162,10 +162,12 @@ void setup() {
   tankFullCm = prefs.getFloat("tankFull", TANK_FULL_CM);
 
   dht.begin();
-  Wire.begin(21, 22);
+  Wire.begin(21, 22);             // LCD on the ESP32's own I2C pins: SDA 21, SCL 22
   Wire.setClock(50000);           // 50 kHz: slower but much less upset by noise from the pumps
   lcd.init();
   lcd.backlight();
+  Wire1.begin(18, 23);            // second I2C bus for the servo shield: SDA 18, SCL 23
+  Wire1.setClock(50000);
   pwm.begin();
   pwm.setPWMFreq(1000);           // 1 kHz: no visible flicker
   for (int i = 0; i < 5; i++) setRGB(i, OFF);

@@ -44,7 +44,11 @@ for (const [id, pos] of Object.entries(saved.pos || {})) { const p = parts.get(i
 for (const p of parts.values()) p.bench = { x: p.group.position.x, z: p.group.position.z, ry: p.group.rotation.y };
 let layout = saved.layout === 'assembled' ? 'assembled' : 'bench';
 // ---------- build options (LED type, tank level sensor) ----------
-let options = { ...DEFAULT_OPTIONS, ...(saved.options || {}) };
+// The build is fixed (5 RGB LEDs + PCA9685 servo shield + HC-SR04). A project saved with another build is moved onto it:
+// wires to parts that are no longer in the build are dropped below, and "Wire everything" adds the missing ones.
+let options = { ...DEFAULT_OPTIONS };
+if (saved.options && Object.entries(DEFAULT_OPTIONS).some(([k, v]) => saved.options[k] !== undefined && saved.options[k] !== v))
+  migrated.push('the build is now fixed to 5 RGB LEDs + PCA9685 servo shield + HC-SR04, so wires to the other parts were removed (Wire everything adds the missing ones)');
 const isActive = p => inBuild(p.def.option, options);
 const G = () => guideFor(options); // guide steps for the current build
 function applyOptions() {
@@ -200,20 +204,17 @@ function addWire(a, b, color, quiet) {
 function removeWire(id) { hw.wires = hw.wires.filter(w => w.id !== id); wires.remove(id); selWire(null); changed(); }
 function changed() { hw.rebuild(); renderGuide(); renderChecks(); if (typeof renderFaults === 'function' && $('faults').innerHTML) renderFaults(); save(); if (typeof tracedWire !== 'undefined' && tracedWire) traceWire(tracedWire); else if (typeof tracedPin !== 'undefined' && tracedPin) traceNet(tracedPin); }
 const pinInBuild = id => { const p = parts.get(id.split('.')[0]); return p && isActive(p); };
-// a reverted update briefly moved the LCD or the PCA9685 to its own I2C bus on GPIO18/23 and rewired saved projects;
-// put every I2C jumper back on the breadboard's SDA/SCL rows (GPIO21/22), as the guide has it
-if ((saved.wires || []).some(w => [w.a, w.b].some(p => /^(lcd|pcas?)\.S(DA|CL)$/.test(p)) && [w.a, w.b].some(p => p === 'esp.18' || p === 'esp.23'))) {
-  const i2c = p => /^(lcd|pcas?)\.S(DA|CL)$/.test(p) || /^rail\.S(DA|CL)_/.test(p);
-  saved.wires = saved.wires.filter(w => !i2c(w.a) && !i2c(w.b));
-  const st = GUIDE.filter(s => s.wires.some(([a, b]) => i2c(a) || i2c(b)));
-  const pca = (saved.options || {}).board === 'shield' ? 'pcas' : 'pca';
-  const rgb = (saved.options || {}).leds === 'rgb';
-  for (const s of st) for (const [a, b, color] of s.wires) {
-    if (!i2c(a) && !i2c(b)) continue;                                   // only the I2C jumpers of these steps
-    if (/^pcas?\./.test(a) && (!rgb || !a.startsWith(pca + '.'))) continue; // the PCA9685 board that is in this build
-    saved.wires.push({ a, b, color });
+// I2C is wired straight to the ESP32 now: LCD SDA/SCL → GPIO21/22 (its own pins), servo shield SDA/SCL → GPIO18/23 (Wire1).
+// The breadboard's shared SDA/SCL rows are gone, so replace any old I2C jumpers with the guide's.
+{
+  const i2c = p => /^(lcd|pcas?).S(DA|CL)$/.test(p) || /^rail.S(DA|CL)_/.test(p);
+  const want = guideFor(options).flatMap(st => st.wires).filter(([x, y]) => i2c(x) || i2c(y));
+  const has = (x, y) => (saved.wires || []).some(w => (w.a === x && w.b === y) || (w.a === y && w.b === x));
+  if ((saved.wires || []).some(w => i2c(w.a) || i2c(w.b)) && !want.every(([x, y]) => has(x, y))) {
+    saved.wires = saved.wires.filter(w => !i2c(w.a) && !i2c(w.b));
+    saved.wires.push(...want.map(([x, y, color]) => ({ a: x, b: y, color })));
+    migrated.push('the LCD now goes straight to its own ESP32 pins (SDA → GPIO21, SCL → GPIO22) and the servo shield to GPIO18/23, so the I2C jumpers were moved off the breadboard rows');
   }
-  migrated.push('the LCD and PCA9685 are back on the shared SDA/SCL rows (GPIO21/22), undoing the separate-I2C-bus change');
 }
 // the relay gained its 3-pin JD-VCC header: older saves had no jumper cap, so fit it (as the guide does)
 if ((saved.wires || []).some(w => w.a === 'relay.VCC' || w.b === 'relay.VCC') && !(saved.wires || []).some(w => [w.a, w.b].some(p => p.startsWith('relay.J')))) {
@@ -230,7 +231,11 @@ for (const w of saved.wires || []) if (pinInBuild(w.a) && pinInBuild(w.b)) addWi
 hw.rebuild();
 
 // ---------- editor + runtime ----------
-if (saved.code && isOldDefault(saved.code)) { saved.code = buildSketch(options); migrated.push('your unedited firmware was updated to the latest version (tank calibrated from your measurements: empty 15.0 cm, full 3.5 cm)'); }
+if (saved.code && isOldDefault(saved.code)) { saved.code = buildSketch(options); migrated.push('your unedited firmware was updated to the latest version (LCD on GPIO21/22, servo shield on Wire1 GPIO18/23)'); }
+// a sketch for a build that no longer exists (74HC595 LEDs or wire probes) can't drive these parts: switch it, keep the old one
+else if (saved.code && (/shiftOut\(/.test(saved.code) || /PROBE_PIN/.test(saved.code)) && !/Adafruit_PWMServoDriver/.test(saved.code)) { saved.oldCode = saved.code; saved.code = buildSketch(options); migrated.push('your sketch was for the removed 74HC595 / probe build, so it was switched to the RGB + servo shield firmware (the old one is in the browser console as __fg.oldSketch)'); }
+// an edited RGB sketch that still drives the servo shield on the LCD's bus: tell the user what to change
+else if (saved.code && /Adafruit_PWMServoDriver\(0x40\)/.test(saved.code) && !/Wire1/.test(saved.code)) migrated.push('your edited sketch still has the servo shield on the LCD’s bus: use Adafruit_PWMServoDriver(0x40, Wire1) and add Wire1.begin(18, 23); in setup() (Reset code does it for you)');
 // The model tank was resized to the real one (13.3 cm, full at 11.5 cm, sensor tip 15.0 cm above the floor): a tank calibration saved
 // in the simulated flash for the old 9.3 cm model no longer fits, so drop it once and use the measured defaults.
 { const fg = nvs.data.fireguard, sim = nvs.data._sim || {};
@@ -361,7 +366,6 @@ const cal = createCalibration({ page: $('calPage'), getOptions: () => options, w
 const testPage = createTestPage({ page: $('testPage'), getOptions: () => options,
   loadIntoSimulator: code => {
     editor.value = buildSketch(options);              // so switching the build doesn't ask about edited code
-    setOption('leds', 'rgb'); setOption('level', 'ultrasonic');
     editor.value = code; save(); showPage('bench'); run();
   } });
 function showPage(name) {
@@ -396,7 +400,7 @@ setTimeout(() => { try { const pg = localStorage.getItem('fireguard-page'); if (
 
 // ---------- build options UI ----------
 function renderOptions() {
-  $('opts').innerHTML = `<b>Build options</b>` + Object.entries(OPTIONS).filter(([, o]) => inBuild(o.when, options)).map(([k, o]) => `<div class="optrow"><span class="mu">${esc(o.title)}</span><div class="seg" role="group" aria-label="${esc(o.title)}">${Object.entries(o.choices).map(([v, label]) => `<button class="sm ${options[k] === v ? 'on' : ''}" data-opt="${k}" data-val="${v}" aria-pressed="${options[k] === v}">${esc(label)}</button>`).join('')}</div></div>`).join('');
+  $('opts').innerHTML = `<b>Build</b><div class="optrow"><span class="mu">${esc(optionLabel())}</span></div>`; // fixed build: nothing to choose
 }
 function setOption(key, val) {
   if (options[key] === val || layoutAnim) return;
@@ -415,7 +419,6 @@ function setOption(key, val) {
   if (wasRunning) run(); else { rt.stop(); hw.resetMCU(); }
   notice(`${OPTIONS[key].title}: ${OPTIONS[key].choices[val]}.${removed ? ' Its wiring was added.' : ''}${note}`);
 }
-$('opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) setOption(b.dataset.opt, b.dataset.val); });
 renderOptions(); renderParts();
 
 // ---------- real-world faults & fixes (toggleable) ----------
@@ -569,6 +572,7 @@ function traceWire(id) {
 const SWAP_KEYS = { sr: ['leds'], panel: ['leds'], pca: ['board', 'leds'], pcas: ['board', 'leds'], rgb: ['leds'], us: ['level'], div2: ['level'], probe: ['level'], pull: ['level'] };
 const MAIN_PART = { leds: { single: () => 'sr', rgb: () => options.board === 'shield' ? 'pcas' : 'pca' }, board: { breakout: () => 'pca', shield: () => 'pcas' }, level: { ultrasonic: () => 'us', probes: () => 'probe' } };
 function replacements(id) {
+  return []; // the build is fixed: no part can be swapped for another option
   return (SWAP_KEYS[id] || []).filter(k => inBuild(OPTIONS[k].when, options)).flatMap(k => Object.entries(OPTIONS[k].choices).filter(([v]) => v !== options[k]).map(([v, label]) => ({ key: k, val: v, label: (k === 'board' ? 'PCA9685 ' : '') + label })));
 }
 function selectPart(id, focus) {
@@ -963,5 +967,5 @@ window.__fg = {
   get layout() { return layout; }, get layoutBusy() { return !!layoutAnim; }, get encl() { return encl; },
   stepLayout: dt => stepLayout(dt), // lets tests finish the layout animation without waiting for frames
   set testDriving(v) { testDriving = v; },
-  setOption, get options() { return options; }, shop, showPage, selectPart, cal, testPage, renderFaults, nvs, serialSend, get panels() { return panels; }, // a self-test sets this so the animation loop stops advancing time on its own
+  setOption, indicators, get options() { return options; }, shop, showPage, selectPart, cal, testPage, renderFaults, nvs, serialSend, get panels() { return panels; }, // a self-test sets this so the animation loop stops advancing time on its own
   simulate: async ms => { testDriving = true; while (rt.busy) await new Promise(r => setTimeout(r, 0)); for (let t = 0; t < ms; t += 50) { if (rt.state === 'running') await rt.advance(50, step); else step(0.05); } const o = hw.evaluate(); visuals(o, 0.05, performance.now() / 1000); S.dio.update(world, o, 0.05, performance.now() / 1000); wires.update(performance.now() / 1000, null); S.render(); return o; } };

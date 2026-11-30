@@ -88,7 +88,8 @@ export class WireLayer {
   select(id) { this.selected = id; }
   focus(partId) { this.focused = partId; }
   trace(ids) { this.traced = ids && ids.size ? ids : null; }
-  meshes() { const out = []; for (const it of this.items.values()) if (it.g.visible !== false) out.push(it.tube, ...it.ends); return out; }
+  // only wires you can see: a faded wire (outside the traced/focused set) is not hovered or clicked through the one in front
+  meshes() { const out = []; for (const it of this.items.values()) if (it.g.visible !== false && it.shown !== false) out.push(it.tube, ...it.ends); return out; }
   midpoint(id) { const it = this.items.get(id); return it && it.curve ? it.curve.getPointAt(0.5) : null; }
   // liveHigh(wire) -> true when the wire carries a HIGH logic signal (used for the optional glow)
   update(t, liveHigh) {
@@ -98,6 +99,7 @@ export class WireLayer {
       const inFocus = !this.focused || w.a.startsWith(this.focused + '.') || w.b.startsWith(this.focused + '.');
       const inTrace = !this.traced || this.traced.has(id);
       const shown = inFocus && inTrace;
+      it.shown = shown;
       if (m.transparent !== !shown) { m.transparent = !shown; m.depthWrite = shown; m.needsUpdate = true; } // switching transparency needs a material update
       m.opacity = shown ? 1 : (this.traced ? 0.07 : 0.08);
       it.ends.forEach(e => { e.visible = shown; });
