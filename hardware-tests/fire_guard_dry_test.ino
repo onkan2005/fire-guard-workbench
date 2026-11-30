@@ -20,8 +20,9 @@
 //
 // Made to survive pump and relay noise:
 //   - Flame: the sensor is read thousands of times a second, and a flame only counts when its signal is
-//     LOW several times within 0.25 s, so a single noise spike is ignored. Readings are skipped for 0.3 s
-//     after every relay click. A real flame flickers, so it is held for 1.5 s.
+//     LOW several times within 0.25 s, so a single noise spike is ignored. While a pump runs (and 0.5 s
+//     after every relay click) it is not trusted at all: pump noise pulls it LOW like a flame. A real flame
+//     flickers, so it is held for 1.5 s.
 //   - Gas: 16 readings averaged; the gas reading is held while a pump runs and for 2 s after.
 //   - The LED board (PCA9685) is set up again every 10 s and after every relay click: noise can scramble
 //     its settings and turn every LED white. The LCD is re-synced the same way.
@@ -85,7 +86,7 @@ const unsigned long AFTER_MS      = 30000;   // "after the fire" temperature: 30
 const unsigned long REFILL_MS     = 3000;    // longest refill run
 const unsigned long REARM_MS      = 5000;    // the fire must be gone this long before the next sequence
 const unsigned long FLAME_HOLD_MS = 1500;    // a real flame flickers: hold it this long
-const unsigned long NOISE_MS      = 300;     // ignore the flame sensor this long after a relay click
+const unsigned long QUIET_MS      = 500;     // after a relay click the pump/relay noise needs this long to die down
 const int REFILL_START = 30;   // % tank: refill at or below this
 const int REFILL_STOP  = 95;   // % tank: refill ends here
 // Tank measured with a ruler: sensor tip (mesh face) 15.0 cm above the inside floor (measured 14.8-15.2), tank 13.3 cm tall, full = 11.5 cm of water.
@@ -423,8 +424,10 @@ void loop() {
   unsigned long now = millis();
   handleSerial();
 
-  // Flame: read on every pass. Skip readings right after a relay click (its spike can look like a flame).
-  if (now - lastRelaySwitch > NOISE_MS && digitalRead(FLAME_PIN) == LOW) flameLow++;
+  // Flame: read on every pass, but TRUST it only while both pumps are off and quiet. A running pump (and every
+  // relay click) puts noise on the wires that pulls the flame sensor's DO LOW, exactly like a real flame.
+  bool quiet = !relayOn[0] && !relayOn[1] && now - lastRelaySwitch > QUIET_MS;
+  if (quiet && digitalRead(FLAME_PIN) == LOW) flameLow++;
 
   if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
     lastDht = now;
@@ -440,10 +443,11 @@ void loop() {
   if (now - lastFast < 250) return;
   lastFast = now;
 
-  // ---- flame: 3+ LOW readings in this 0.25 s window = a flame (one noise spike isn't) ----
-  if (flameLow >= 3) lastFlameSeen = now;
+  // ---- flame: 3+ LOW readings in a quiet 0.25 s window = a flame (one noise spike isn't) ----
+  // While a pump runs, "flame" keeps its last quiet value: pump noise can never start or keep a fire going.
+  if (quiet && flameLow >= 3) lastFlameSeen = now;
   flameLow = 0;
-  flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
+  if (quiet) flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
 
   updateGas(now);
 

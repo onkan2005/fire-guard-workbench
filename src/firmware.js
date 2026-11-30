@@ -74,7 +74,8 @@ const unsigned long AFTER_MS       = 30000;   // "after the fire" temperature: 3
 const unsigned long REFILL_MAX_MS  = 90000;   // a refill that takes longer has no water to pump: stop
 const unsigned long REFILL_WAIT_MS = 60000;   // ... and wait this long before trying again
 const unsigned long FLAME_HOLD_MS  = 1500;    // a real flame flickers: hold it this long
-const unsigned long NOISE_MS       = 300;     // ignore the flame sensor this long after a relay click
+const unsigned long QUIET_MS       = 500;     // after a relay click the pump/relay noise needs this long to die down
+const unsigned long LOOK_MS        = 1300;    // pumps off to "look again" for the flame: 0.5 s settle + 0.8 s of clean readings
 // Tank measured with a ruler: sensor tip (mesh face) 15.0 cm above the inside floor (measured 14.8-15.2), tank 13.3 cm tall, full = 11.5 cm of water.
 const float TANK_EMPTY_CM = 15.0; // sensor to the tank floor (tank empty)
 const float TANK_FULL_CM  = 3.5;  // sensor to the water when full: 15.0 - 11.5. Already calibrated, no need to type empty / full
@@ -90,7 +91,12 @@ float humidity = 60;
 float rawTemp = 28;
 bool flame = false;
 unsigned long lastFlameSeen = 0;
-int flameLow = 0;                // LOW readings of the flame sensor in this 0.25 s window
+int flameLow = 0;                // LOW readings of the flame sensor in this 0.25 s window (pumps off)
+int noisyLow = 0;                // LOW readings while a pump runs: pump noise, or a real flame (look again to know)
+unsigned long lookUntil = 0;     // pumps stay off until then, so the flame sensor can be read without pump noise
+bool sprayLooking = false;       // a spray volume ended: decide after the look whether the fire is still there
+unsigned long nextRefillLook = 0; // after a look found only pump noise, keep refilling 10 s before looking again
+bool noiseTold = false;          // the "fit diodes" tip was printed
 float gasV = 0;                  // MQ-2 output voltage (before the divider)
 bool mq2Ready = false;           // warmed up (or a saved clean-air value)
 bool mq2Saved = false;           // clean-air value saved with: clean
@@ -382,8 +388,10 @@ void loop() {
   unsigned long now = millis();
   handleSerial();
 
-  // Flame: read on every pass. Skip readings right after a relay click (its spike can look like a flame).
-  if (now - lastRelaySwitch > NOISE_MS && digitalRead(FLAME_PIN) == LOW) flameLow++;
+  // Flame: read on every pass, but TRUST it only while both pumps are off and quiet. A running pump (and every
+  // relay click) puts noise on the wires that pulls the flame sensor's DO LOW, exactly like a real flame.
+  bool quiet = !relayOn[0] && !relayOn[1] && now - lastRelaySwitch > QUIET_MS;
+  if (digitalRead(FLAME_PIN) == LOW) { if (quiet) flameLow++; else noisyLow++; }
 
   if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
     lastDht = now;
@@ -398,32 +406,43 @@ void loop() {
   unsigned long dt = now - lastFast;
   lastFast = now;
 
-  // ---- flame: 3+ LOW readings in this 0.25 s window = a flame (one noise spike isn't) ----
-  if (flameLow >= 3) lastFlameSeen = now;
+  // ---- flame: 3+ LOW readings in a quiet 0.25 s window = a flame (one noise spike isn't) ----
+  // While a pump runs, "flame" keeps its last quiet value: the pump's noise can never start or keep a fire going.
+  bool looking = now < lookUntil;
+  if (quiet && flameLow >= 3) lastFlameSeen = now;
+  if (quiet && !looking) flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
+  bool suspect = noisyLow >= 3;         // the flame sensor reacted while a pump ran
   flameLow = 0;
-  flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
+  noisyLow = 0;
 
   updateGas(now);
   tankPct = readTankPercent();
 
   // ---- sprinkler: a specific volume for the fire class, again while the fire is still there ----
   int cls = fireClass();
-  bool fire = flame || temperature >= (sprinkler ? FIRE_TEMP_C - 2 : FIRE_TEMP_C);
+  bool fire = flame || temperature >= (sprinkler || sprayLooking ? FIRE_TEMP_C - 2 : FIRE_TEMP_C);
   if (sprinkler) {
     float ml = PUMP_ML_PER_S * dt / 1000.0;
     burstDone += ml;
     fireMl += ml;
     if (tankPct <= 2) { sprinkler = false; Serial.println("SPRINKLER: tank empty, stopped"); }
     else if (burstDone >= burstMl) {
-      if (fire && cls > 0) { burstMl = SPRAY_ML[cls]; burstDone = 0; Serial.printf("SPRINKLER: fire still there, %d mL more (%d mL so far)\n", burstMl, (int)fireMl); }
-      else { sprinkler = false; Serial.printf("SPRINKLER: OFF, %d mL sprayed for this fire\n", (int)fireMl); }
+      // volume done: pump OFF and look again for the flame with no pump noise, then decide
+      sprinkler = false; sprayLooking = true; lookUntil = now + LOOK_MS; looking = true;
+      Serial.printf("SPRINKLER: %d mL sprayed, pump off, looking again for the fire\n", burstMl);
     }
     if (!sprinkler) sprayEnd = now;
-  } else if (fire && cls > 0 && tankPct > 2) {
-    sprinkler = true;
-    burstMl = SPRAY_ML[cls];
-    burstDone = 0;
-    Serial.printf("SPRINKLER: ON, fire class %d -> spraying %d mL\n", cls, burstMl);
+  } else if (!looking) {
+    if (sprayLooking) {
+      sprayLooking = false;
+      if (fire && cls > 0 && tankPct > 2) { sprinkler = true; burstMl = SPRAY_ML[cls]; burstDone = 0; Serial.printf("SPRINKLER: fire still there, %d mL more (%d mL so far)\n", burstMl, (int)fireMl); }
+      else Serial.printf("SPRINKLER: OFF, %d mL sprayed for this fire\n", (int)fireMl);
+    } else if (fire && cls > 0 && tankPct > 2) {
+      sprinkler = true;
+      burstMl = SPRAY_ML[cls];
+      burstDone = 0;
+      Serial.printf("SPRINKLER: ON, fire class %d -> spraying %d mL\n", cls, burstMl);
+    }
   }
 
   // ---- fire record: before / during / after ----
@@ -434,7 +453,7 @@ void loop() {
   if (inFire) {
     if (temperature > tPeak) tPeak = temperature;
     if (cls > fireMaxClass) fireMaxClass = cls;
-    if (!fire && !sprinkler) {
+    if (!fire && !sprinkler && !sprayLooking && !looking) {
       inFire = false; fireOutAt = now;
       Serial.printf("FIRE: out. Peak temperature during the fire: %.1f C, water sprayed: %d mL\n", tPeak, (int)fireMl);
     }
@@ -443,10 +462,17 @@ void loop() {
     tAfter = temperature; fireOutAt = 0; haveReport = true;
     Serial.printf("FIRE REPORT: before %.1f C, during (peak) %.1f C, after %.1f C, class %d, water %d mL\n", tBefore, tPeak, tAfter, fireMaxClass, (int)fireMl);
   }
-  bool settling = sprinkler || (sprayEnd > 0 && now - sprayEnd < SETTLE_MS);
+  bool settling = sprinkler || sprayLooking || (sprayEnd > 0 && now - sprayEnd < SETTLE_MS);
   if (!fire && !settling && !inFire) calmTemp = temperature;
 
   // ---- refill pump: 30 % -> 95 %, with a safety time-out ----
+  // the flame sensor reacted while the refill pump ran: pause it and look again (noise, or a real fire?)
+  // (a real fire still shows up within 10 s, and straight away through the DHT22's temperature)
+  if (refill && suspect && !sprinkler && !looking && now >= nextRefillLook) {
+    lookUntil = now + LOOK_MS; looking = true; nextRefillLook = now + LOOK_MS + 10000;
+    Serial.println("REFILL: flame sensor reacted while pumping, pausing 1.3 s to look again");
+    if (!noiseTold) { noiseTold = true; Serial.println("TIP: if no flame is found, that was pump noise. A 1N4007 diode across each pump (stripe to +) and a 100 nF capacitor at the flame sensor stop it."); }
+  }
   if (!refill && tankPct <= REFILL_START && now >= refillBlockedUntil) { refill = true; refillStart = now; Serial.println("REFILL: ON"); }
   if (refill && tankPct >= REFILL_STOP) { refill = false; Serial.println("REFILL: OFF, tank full"); }
   if (refill && now - refillStart >= REFILL_MAX_MS) {
@@ -455,7 +481,7 @@ void loop() {
   }
 
   setRelay(0, sprinkler);
-  setRelay(1, refill);
+  setRelay(1, refill && !looking);      // both pumps off while looking for the flame
 
   // the fire class shown doesn't drop while the sensors are wet
   if (settling) { if (cls > heldClass) heldClass = cls; cls = heldClass; }

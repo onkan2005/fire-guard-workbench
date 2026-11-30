@@ -133,7 +133,7 @@ export async function runChecks(fg, progress = () => { }) {
     mark('S2', 'main', sp && cls1 && +sp[1] === SPRAY_ML[+cls1[1]] && new RegExp(sp[1] + 'mL').test(lcd()[3]), sp ? `class ${cls1[1]} → ${sp[1]} mL, LCD ${lcd()[3]}` : 'no spray line');
     let peak = W.temp; for (let i = 0; i < 40 && W.fire; i++) { await sim(500); peak = Math.max(peak, W.temp); }
     mark('T2', 'main', peak > 40 && /T:\d+C/.test(lcd()[2]), `peak ${peak.toFixed(1)} °C`);
-    const offOk = await until(() => !out().sprPump, 15000);
+    const offOk = await until(() => /OFF, \d+ mL sprayed for this fire/.test(serial()) && !out().sprPump, 30000);  // after the last look-again
     mark('S1', 'main', !W.fire && offOk, 'fire out, pump off');
     const tot = /OFF, (\d+) mL sprayed/.exec(serial());
     mark('S2', 'main', tot && Math.abs(+tot[1] - W.totalSprayL * 1000) <= 0.15 * +tot[1] + 10, tot ? `${tot[1]} mL counted, ${(W.totalSprayL * 1000).toFixed(0)} mL measured` : 'no total');

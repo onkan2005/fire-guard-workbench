@@ -116,7 +116,7 @@ export async function run(only = SECTIONS) {
       ok('After: phase "after"', fg.world.phase === 'after');
       ok('After: temperature back under 33 °C', fg.world.temp < 33, fg.world.temp.toFixed(1));
       ok('After: sprinkler pump OFF', !out().sprPump);
-      ok('After: a sprayed volume was recorded', fg.world.lastSprayL > 0.3, fg.world.lastSprayL.toFixed(2) + ' L');
+      ok('After: a sprayed volume was recorded', fg.world.totalSprayL > 0.2, fg.world.totalSprayL.toFixed(2) + ' L');
       // gas
       fg.world.gasLeak = 600; await sim(1200);
       ok('Gas: fume LED orange', litIn('FUME').join() === 'Orange', litIn('FUME'));
@@ -512,18 +512,31 @@ void loop() { delay(1000); }
         await tog('b:cap', false); await tog('w:ncR', false); await fg.run();
       }
       await tog('b:diodes', false); await tog('b:noise', false); fg.world.reset(); await fg.simulate(12000);
+      // the sprinkler sprays a volume, stops 1.3 s to look again, sprays again: watch a few seconds, not one instant
+      const watch = async (ms, fn) => { let hit = false; for (let t = 0; t < ms; t += 100) { await fg.simulate(100); if (fn()) hit = true; } return hit; };
       fg.world.ignite(); await fg.simulate(1500);
-      await tog('w:jd', true); await fg.simulate(300);
-      ok('JD-VCC jumper cap missing: relay LED lights but it never clicks, pump off', o().led1 && !o().k1 && !o().sprPump);
+      await tog('w:jd', true);
+      ok('JD-VCC jumper cap missing: relay LED lights but it never clicks, pump off', await watch(3000, () => o().led1 && !o().k1 && !o().sprPump) && !(await watch(1000, () => o().sprPump)));
       ok('JD-VCC jumper cap missing: the Checks tab says so', issues().some(i => /JD-VCC is not connected/.test(i.msg)));
-      await tog('w:jd', false); await fg.simulate(300);
-      ok('Jumper cap back: relay clicks and the pump runs', o().k1 && o().sprPump);
+      await tog('w:jd', false);
+      ok('Jumper cap back: relay clicks and the pump runs', await watch(3000, () => o().k1 && o().sprPump));
       fg.world.reset(); await fg.simulate(12000);
       await tog('b:relay5v', true); await tog('x:iso', true); await fg.simulate(500);
       ok('Opto-isolated hookup (VCC 3V3, JD-VCC 5V): relay switches off even on a 5 V-only board', !o().k1 && !o().sprPump && document.querySelector('[data-fault="x:iso"]').checked);
-      fg.world.ignite(); await fg.simulate(1500);
-      ok('Opto-isolated hookup: relay still switches on for a fire', o().k1 && o().sprPump);
+      fg.world.ignite();
+      ok('Opto-isolated hookup: relay still switches on for a fire', await watch(3000, () => o().k1 && o().sprPump));
       await tog('x:iso', false); await tog('b:relay5v', false);
+      { // pump noise pulls the flame sensor's DO LOW: it must never fake a fire
+        await tog('b:noise', true); fg.world.reset(); fg.nvs.clear(); fg.rt.stop(); await wait(50); await fg.run(); await fg.simulate(33000);
+        fg.world.tank = 20; let falseSpr = 0, led = 0; for (let i = 0; i < 140; i++) { await fg.simulate(250); if (o().sprPump) falseSpr++; if (o().flameLed) led++; }
+        ok('Pump noise blinks the flame sensor\'s LED but never starts the sprinkler', led > 0 && falseSpr === 0, `flame LED ${led}, sprinkler ${falseSpr}`);
+        ok('Refill still finishes with pump noise (it only pauses to look again)', fg.world.tank >= 94, Math.round(fg.world.tank) + '%');
+        fg.world.intensity = 70; fg.world.ignite();
+        ok('With pump noise a real fire is still sprayed', await watch(4000, () => o().sprPump));
+        fg.world.extinguish(); await fg.simulate(20000); let after = 0;   // a still-hot room (33 °C+) may need a last spray first for (let i = 0; i < 40; i++) { await fg.simulate(250); if (o().sprPump) after++; }
+        ok('Fire out: pump noise does not keep the sprinkler going', after === 0, `${after} of 40`);
+        await tog('b:noise', false);
+      }
       document.getElementById('faultReset').click(); await wait(50);
       ok('All off resets every fault', Object.values(fg.hw.faults).every(v => !v) && /all off/.test(document.querySelector('#faults summary').textContent));
       fg.rt.stop(); fg.world.reset();

@@ -111,6 +111,7 @@ export class Hardware {
     const noisy = f.noise && !f.diodes, kk = (o.k1 ? 1 : 0) + (o.k2 ? 2 : 0);
     this.motorNoise = f.noise && (o.sprPump || o.refPump);   // a pump is running and makes noise
     this.lcdNoise = this.motorNoise && !f.diodes;            // the diodes stop it reaching the LCD
+    this.flameNoise = this.motorNoise && !f.diodes;          // ... and the flame sensor: its DO blips LOW like a flame
     // chance that one DHT22 read fails: diodes remove most of it, a 100 nF cap at the sensor the rest
     this.dhtFail = this.motorNoise ? 0.7 * (f.diodes ? 0.15 : 1) * (f.cap ? 0.1 : 1) : 0;
     if (noisy && this._kk !== undefined && kk !== this._kk && this.lcd.init) this.lcd.desync = true; // relay click spike
@@ -122,7 +123,7 @@ export class Hardware {
     o.lcdV = this.vcc('lcd');
     o.espLed = this.mcu.mode[2] === 'OUTPUT' && !!this.mcu.level[2];
     o.mqLed = this.vcc('mq2') > 2.5 && w.gasPpm >= 400;
-    o.flameLed = this.vcc('flame') > 2.5 && w.flameVisible;
+    o.flameLed = this.vcc('flame') > 2.5 && (w.flameVisible || this.flameNoise);
     o.usPowered = this.vcc('us') >= 4.5;
     // RGB LEDs: brightness of each colour from the voltage on its leg (PWM average)
     const rg = this.isGround('rgb.GND');
@@ -223,7 +224,7 @@ const DRIVERS = {
   'dht.DATA': (hw, seen, env, worst) => { const v = hw.vcc('dht', seen, worst); return v ? v : null; },
   'mq2.AO': (hw, seen, env, worst) => { const v = hw.vcc('mq2', seen, worst); if (!v) return null; return Math.min(v, (0.3 + env.gasPpm / 1000 * 3.9) * (v >= 4.5 ? 1 : 0.35)); },
   'mq2.DO': (hw, seen, env, worst) => { const v = hw.vcc('mq2', seen, worst); if (!v) return null; return env.gasPpm >= 400 ? 0 : v; },
-  'flame.DO': (hw, seen, env, worst) => { const v = hw.vcc('flame', seen, worst); if (!v) return null; return env.flameVisible ? 0 : v; },
+  'flame.DO': (hw, seen, env, worst) => { const v = hw.vcc('flame', seen, worst); if (!v) return null; return env.flameVisible || (hw.flameNoise && Math.random() < 0.4) ? 0 : v; }, // pump noise (no diodes) pulls DO LOW now and then
   'us.ECHO': (hw, seen, env, worst) => { const v = hw.vcc('us', seen, worst); if (!v) return null; return worst ? v : 0; }, // idle LOW, pulses to VCC
   'div2.OUT': (hw, seen, env, worst) => { const vin = hw.netV('div2.IN', seen, worst); if (vin == null) return null; return hw.isGround('div2.GND') ? vin * 2 / 3 : vin; },
   'div.OUT': (hw, seen, env, worst) => { const vin = hw.netV('div.IN', seen, worst); if (vin == null) return null; return hw.isGround('div.GND') ? vin * 2 / 3 : vin; },
