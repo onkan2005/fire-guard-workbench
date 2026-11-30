@@ -19,6 +19,9 @@
 //   - The LCD recovers by itself from electrical noise (pump motor, relay clicks): slower I2C, it only
 //     rewrites text that changed, and it re-syncs after every relay click and every 10 s.
 //   - Plus the normal calibration commands: clean, temp 29.5, empty, full, dist, cal, reset.
+//   - The MQ-2 needs NO Serial Monitor: for 30 s after power-on it warms up (LCD shows WARMUP,
+//     no gas alarm), then the air at that moment becomes 0 ppm automatically (same as typing clean).
+//     So switch it on in clean air. The LCD then shows the MQ-2 voltage next to OK/GAS.
 // When the container is ready, go back to the normal sketch.
 
 // Board: ESP32 Dev Module. Libraries: DHT sensor library, LiquidCrystal I2C, Adafruit PWM Servo Driver.
@@ -102,6 +105,9 @@ String lcdShown[4];            // what each LCD row shows now, so only changed t
 unsigned long lastLcdSync = 0; // when the LCD was last re-synced
 int lastRelays = -1;           // relay outputs last time, to re-sync the LCD after a click
 int dhtFails = 0;              // DHT22 reads in a row that gave no answer (NaN)
+const unsigned long MQ2_WARMUP_MS = 30000;   // the MQ-2 reads high until its heater is warm: no gas alarm for the first 30 s
+bool mq2Ready = false;         // warm-up done and the clean-air reading taken
+float gasV = 0;                // last MQ-2 output voltage (before the divider)
 const int DHT_ERR_AFTER = 3;   // pump noise spoils the odd read: keep the last good value, only show an error after 3 in a row (6 s)
 
 
@@ -220,8 +226,16 @@ int readGasPpm() {
   int raw = analogRead(MQ2_PIN);
   float pinVolts = raw * 3.3 / 4095.0;
   float sensorVolts = pinVolts * 1.5;            // undo the 2/3 divider
+  gasV = sensorVolts;
   float ppm = (sensorVolts - mq2CleanV) / 3.9 * 1000.0;  // 0 ppm = the clean-air reading saved by: clean
   return max(0, (int)ppm);
+}
+
+// Average 20 MQ-2 readings (1 s): the clean-air voltage.
+float mq2CleanAvg() {
+  float sum = 0;
+  for (int i = 0; i < 20; i++) { sum += analogRead(MQ2_PIN) * 3.3 / 4095.0 * 1.5; delay(50); }
+  return sum / 20;
 }
 
 // 0 none, 1 low, 2 moderate, 3 high, 4 very high, 5 extreme
@@ -305,9 +319,8 @@ void handleSerial() {
     prefs.putFloat("tempOffset", tempOffset);
     Serial.printf("Saved: DHT22 read %.1f C, thermometer %.1f C -> offset %.1f C\n", rawTemp, ref, tempOffset);
   } else if (cmd.indexOf("clean") >= 0) {
-    float sum = 0;
-    for (int i = 0; i < 20; i++) { sum += analogRead(MQ2_PIN) * 3.3 / 4095.0 * 1.5; delay(50); }
-    mq2CleanV = sum / 20;
+    mq2CleanV = mq2CleanAvg();
+    mq2Ready = true;
     prefs.putFloat("mq2Clean", mq2CleanV);
     Serial.printf("Saved: MQ-2 clean air = %.2f V (now reads 0 ppm)\n", mq2CleanV);
     if (mq2CleanV > 1.5) Serial.println("That is high for clean air: let it warm up longer, air the room, then type clean again.");
@@ -340,6 +353,7 @@ void handleSerial() {
 }
 
 void lcdLine(int row, String text) {
+  if (text.length() > 20) text = text.substring(0, 20);  // longer text would spill onto another row
   while (text.length() < 20) text += " ";
   if (text == lcdShown[row]) return;    // unchanged: don't resend (fewer chances for noise to garble it)
   lcd.setCursor(0, row);
@@ -383,6 +397,15 @@ void loop() {
   if (flameNow) lastFlameSeen = now;
   flame = flameNow || (lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS);  // a real flame flickers: hold it
   gasPpm = readGasPpm();
+  // MQ-2 without a Serial Monitor: warm up, then take the air now as clean (= typing clean)
+  if (!mq2Ready && now >= MQ2_WARMUP_MS) {
+    mq2CleanV = mq2CleanAvg();
+    prefs.putFloat("mq2Clean", mq2CleanV);
+    mq2Ready = true;
+    gasPpm = readGasPpm();
+    Serial.printf("TEST: MQ-2 warmed up, clean air = %.2f V saved (now 0 ppm)\n", mq2CleanV);
+  }
+  if (!mq2Ready) gasPpm = 0;            // still warming up: no gas alarm
   tankPct = readTankPercent();
 
   // ---- decisions ----
@@ -478,7 +501,8 @@ void loop() {
   lcdLine(0, "SPR:" + String(sprinkler ? (sprLocked ? "3s!" : "ON ") : "OFF") + " REF:" + String(refill ? (refLocked ? "3s!" : "ON ") : "OFF") + " TEST");
   lcdLine(1, "TANK:" + String(tankPct) + "% " + tankName + (fakeTank ? "*" : ""));
   String th = dhtFails >= DHT_ERR_AFTER ? "T:?? DHT22 ERR" : "T:" + String((int)round(temperature)) + "C H:" + String((int)round(humidity)) + "%";
-  lcdLine(2, th + " " + (flame ? "FIRE" : gas ? "GAS" : "OK"));
+  String gasTxt = flame ? "FIRE" : !mq2Ready ? "WARMUP" : (gas ? "GAS " : "OK ") + String(gasV, 1) + "V";
+  lcdLine(2, th + " " + gasTxt);
   lcdLine(3, "FIRE:" + classNames[cls]);
 
   if (now - lastLog >= 2000) {
