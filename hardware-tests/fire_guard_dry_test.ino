@@ -25,7 +25,8 @@
 // Made to survive pump and relay noise:
 //   - Flame: the sensor is read thousands of times a second; a flame counts when its DO goes LOW (even
 //     briefly: a lighter makes it blink) in 2 of the last four 0.25 s windows, so a single spike is ignored. While a pump runs
-//     (and 0.5 s after every relay click) it is not trusted at all: pump noise pulls it LOW like a flame.
+//     (and 0.5 s after every relay click) it is still read, but a window then needs DO LOW 30 % of the time:
+//     pump noise is short spikes, a flame keeps DO LOW. So a flame is seen during a refill too.
 //     A real flame flickers, so it is held for 1.5 s. GPIO27 has the pull-up on: a loose wire = no flame.
 //   - Heat: the room's own temperature is learned slowly, so a hot room (33-35 C) is not a fire.
 //   - Gas: 16 readings averaged; the gas reading is held while a pump runs and for 2 s after.
@@ -87,6 +88,7 @@ const int RED[3]    = {255, 0, 0};
 const float FIRE_RISE_C   = 8;      // heat alone is a fire when it is this far above the room ...
 const float FIRE_MIN_C    = 36;     // ... and at least this hot
 const int FLAME_MIN_READS = 3;      // a 0.25 s window counts as "flame" when DO was LOW in at least 3 readings (a few ms)
+const int FLAME_PUMP_PCT  = 30;     // while a pump runs (or just switched): a window needs DO LOW this much of the time
 const float LOUD_TEMP_C   = 45;     // fire class MODERATE from here: the buzzer beeps even without a flame
 const float GAS_RISE_V    = 0.5;    // GAS when the MQ-2 is this far above clean air ...
 const float GAS_CLEAR_V   = 0.3;    // ... and clear again below this
@@ -133,7 +135,8 @@ bool hot = false;                // fire by heat alone (with hysteresis)
 bool flame = false;
 unsigned long lastFlameSeen = 0;
 int flameLow = 0;                // LOW readings of the flame sensor in this 0.25 s window (pumps off)
-int flameReads = 0;              // all readings in this window (pumps off)
+int flameReads = 0;              // all readings in this window
+bool noisyWin = false;           // a pump ran (or a relay clicked) during this window: use the strict rule
 int flameHist = 0;               // the last four 0.25 s windows: bit set = the sensor said "flame" in it
 int flamePct = 0;                // % of the last second the flame sensor said "flame" (LCD)
 int pctLow[4] = {0, 0, 0, 0};
@@ -468,10 +471,12 @@ void loop() {
   unsigned long now = millis();
   handleSerial();
 
-  // Flame: read on every pass, but TRUST it only while both pumps are off and quiet. A running pump (and every
-  // relay click) puts noise on the wires that pulls the flame sensor's DO LOW, exactly like a real flame.
+  // Flame: read on every pass, also while a pump runs. A running pump (and every relay click) puts short noise
+  // spikes on the wires that pull DO LOW for a moment; a real flame keeps it LOW, so noisy windows use a stricter rule.
   bool quiet = !relayOn[0] && !relayOn[1] && now - lastRelaySwitch > QUIET_MS;
-  if (quiet) { flameReads++; if (flameSignal()) flameLow++; }
+  if (!quiet) noisyWin = true;
+  flameReads++;
+  if (flameSignal()) flameLow++;
 
   if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
     lastDht = now;
@@ -493,21 +498,20 @@ void loop() {
   lastFast = now;
 
   // ---- flame: the sensor said "flame" in 2 of the last 4 windows (1 s) = a flame ----
-  // While a pump runs, "flame" keeps its last quiet value: pump noise can never start or keep a fire going.
   pctLow[pctAt] = flameLow; pctAll[pctAt] = flameReads; pctAt = (pctAt + 1) % 4;
   int sumLow = 0;
   int sumAll = 0;
   for (int i = 0; i < 4; i++) { sumLow += pctLow[i]; sumAll += pctAll[i]; }
   if (sumAll > 0) flamePct = sumLow * 100 / sumAll;
-  bool window = flameLow >= FLAME_MIN_READS;   // the sensor said "flame" for at least a few ms in this 0.25 s
-  if (quiet) {
-    flameHist = ((flameHist << 1) | (window ? 1 : 0)) & 15;   // the last 4 windows = the last second
-    int hits = (flameHist & 1) + ((flameHist >> 1) & 1) + ((flameHist >> 2) & 1) + ((flameHist >> 3) & 1);
-    if (hits >= 2) lastFlameSeen = now;   // a real flame blinks the sensor again and again: 2 of 4 windows
-    flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
-  }
+  // pumps off: a few ms of LOW is enough (a lighter blinks the sensor); a pump running: LOW at least 30 % of the time
+  bool window = noisyWin ? (flameReads >= 10 && flameLow * 100 >= flameReads * FLAME_PUMP_PCT) : flameLow >= FLAME_MIN_READS;
+  flameHist = ((flameHist << 1) | (window ? 1 : 0)) & 15;   // the last 4 windows = the last second
+  int hits = (flameHist & 1) + ((flameHist >> 1) & 1) + ((flameHist >> 2) & 1) + ((flameHist >> 3) & 1);
+  if (hits >= 2) lastFlameSeen = now;   // a real flame shows again and again: 2 of 4 windows
+  flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
   flameLow = 0;
   flameReads = 0;
+  noisyWin = false;
 
   // ---- heat: 8 C above the room (at least 36 C), 2 C hysteresis ----
   if (haveTemp) {

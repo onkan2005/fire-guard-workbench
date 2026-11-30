@@ -114,9 +114,11 @@ record it again, open the workbench with the Browser visible and run, in the con
 
 ## What counts as a fire
 
-- **Flame**: the flame sensor's DO goes LOW (even briefly: a lighter makes it blink) in 2 of the last four 0.25 s
-  windows, read only while both pumps are off and quiet (pump noise pulls DO LOW like a flame). GPIO27 uses the ESP32's pull-up, so a loose DO wire
-  reads "no flame". After each spray volume the pump stops 1.3 s to look again.
+- **Flame**: read all the time, also while a pump runs. Pumps off: the flame sensor's DO goes LOW (even briefly: a
+  lighter makes it blink) in 2 of the last four 0.25 s windows. A pump running: pump noise gives only short LOW spikes
+  while a flame keeps DO LOW, so a window then needs DO LOW at least 30 % of the time. So a flame is seen during a refill
+  too, and the sprinkler sprays continuously (one volume after the other) until the fire is out. GPIO27 uses the
+  ESP32's pull-up, so a loose DO wire reads "no flame".
 - **Heat**: 8 °C above the room's own temperature (learned slowly while there is no fire) and at least 36 °C, so a
   hot room or a warm box is not a fire.
 - The LCD says why: `FIRE` = flame, `HOT` = heat only. Top right `F..%` = how much of the last second the flame

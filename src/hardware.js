@@ -224,7 +224,7 @@ const DRIVERS = {
   'dht.DATA': (hw, seen, env, worst) => { const v = hw.vcc('dht', seen, worst); return v ? v : null; },
   'mq2.AO': (hw, seen, env, worst) => { const v = hw.vcc('mq2', seen, worst); if (!v) return null; return Math.min(v, (0.3 + env.gasPpm / 1000 * 3.9) * (v >= 4.5 ? 1 : 0.35)); },
   'mq2.DO': (hw, seen, env, worst) => { const v = hw.vcc('mq2', seen, worst); if (!v) return null; return env.gasPpm >= 400 ? 0 : v; },
-  'flame.DO': (hw, seen, env, worst) => { const v = hw.vcc('flame', seen, worst); if (!v) return null; return env.flameVisible || (hw.flameNoise && Math.random() < 0.4) ? 0 : v; }, // pump noise (no diodes) pulls DO LOW now and then
+  'flame.DO': (hw, seen, env, worst) => { const v = hw.vcc('flame', seen, worst); if (!v) return null; return env.flameVisible || (hw.flameNoise && Math.random() < 0.06) ? 0 : v; }, // pump noise (no diodes): short LOW spikes now and then
   'us.ECHO': (hw, seen, env, worst) => { const v = hw.vcc('us', seen, worst); if (!v) return null; return worst ? v : 0; }, // idle LOW, pulses to VCC
   'div2.OUT': (hw, seen, env, worst) => { const vin = hw.netV('div2.IN', seen, worst); if (vin == null) return null; return hw.isGround('div2.GND') ? vin * 2 / 3 : vin; },
   'div.OUT': (hw, seen, env, worst) => { const vin = hw.netV('div.IN', seen, worst); if (vin == null) return null; return hw.isGround('div.GND') ? vin * 2 / 3 : vin; },
