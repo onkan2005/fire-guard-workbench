@@ -10,21 +10,22 @@ const COMMANDS = [
   ['pump1', 'Run the sprinkler pump for 2 s.'],
   ['pump2', 'Run the refill pump for 2 s.'],
   ['status', 'Print every reading now.'],
-  ['clean · temp 29.5 · empty · full · dist · cal · reset', 'The normal calibration commands still work.'],
+  ['clean', 'Use the air now as clean air for the MQ-2 (it also does this by itself 30 s after power-on).'],
+  ['temp 29.5 · empty · full · dist · cal · reset', 'The normal calibration commands still work.'],
 ];
 
 // [what to do, what you should see, needs the lighter?]
 const CASES = [
-  ['Battery’s <b>red lead unplugged</b> from the 6V+ row (the holder has no switch), plug in USB.', 'LCD shows <code>Fire Guard DRY TEST</code> and <code>Start: power on</code> (if it ever says <b>BROWNOUT</b>, the pumps pulled the 5 V down and the ESP32 restarted), then <code>SPR:OFF REF:OFF TEST</code> and <code>TANK:60% HALF*</code>. Relay LEDs off, buzzer quiet. RGB: sprinkler blue, tank blue, fume green.'],
+  ['Battery’s <b>red lead unplugged</b> from the 6V+ row (the holder has no switch), switch on in <b>clean air</b>.', 'LCD shows <code>Fire Guard DRY TEST</code> and <code>Start: power on</code> (if it ever says <b>BROWNOUT</b>, the pumps pulled the 5 V down and the ESP32 restarted), then <code>SPR:OFF REF:OFF TEST</code>, <code>TANK:60% HALF*</code> and <code>WARMUP</code> for 30 s, then <code>OK 0.5V</code> (the MQ-2 voltage). Relay LEDs off, buzzer quiet. RGB: sprinkler blue, tank blue, fume green.'],
   ['Plug the battery’s red lead into the 6V+ row. Type <code>pump1</code>.', 'Relay 1 clicks, the sprinkler pump runs 2 s, then stops.'],
   ['Type <code>pump2</code>.', 'Relay 2 clicks, the refill pump runs 2 s, then stops.'],
-  ['Lighter flame <b>20–30 cm</b> in front of the flame sensor.', 'Flame sensor DO LED on, LCD <code>FIRE</code> and <code>FIRE:LOW</code>, fume LED red, fast beeps. <b>Sprinkler pump runs 3 s</b> while the pretend tank drops 60 → 30 %, then <code>SPR:3s!</code>. Then the <b>refill pump runs 3 s</b> (<code>REF:ON</code>, tank climbs back to 96 %) and stops. A flickering flame still counts as one fire (held 1.5 s), so the fume LED stays red. The Serial Monitor prints each step.', true],
-  ['Take the flame away.', 'About 5 s later <code>SPR:OFF</code>, the beeping stops, LEDs back to normal.', true],
-  ['Let the MQ-2 warm up 3 min and type <code>clean</code>. Then press the lighter’s gas button <b>without sparking</b>, 2–3 cm from the MQ-2, for 2 s.', 'Gas rises above 300 ppm: LCD <code>GAS</code>, fume LED orange, slow beeps, <b>no</b> sprinkler. Clears after about 30 s.', true],
-  ['Type <code>heat 10</code>, <code>heat 20</code>, <code>heat 30</code>, <code>heat 40</code>, <code>heat 50</code>, waiting 3 s between.', 'Fire class LED: green (LOW) → blue (MODERATE) → yellow (HIGH) → orange (VERY HIGH) → red (EXTREME). LCD <code>FIRE:</code> follows. The sprinkler runs 3 s when it starts.'],
+  ['Lighter flame <b>20–30 cm</b> in front of the flame sensor.', 'Flame sensor DO LED on, LCD <code>FIRE</code>, fume LED red, fast beeps. <b>Sprinkler pump runs 3 s</b> while the pretend tank drops 60 → 30 %, then the <b>refill pump runs 3 s</b> (<code>REF:ON</code>, tank climbs back to 96 %) and stops. This runs <b>once per fire</b>: holding the flame there longer does not start the pumps again. A flickering flame still counts (held 1.5 s).', true],
+  ['Take the flame away.', 'Beeping stops within about 2 s (the fire LED may stay green, <code>FIRE:LOW</code>, until the DHT22 cools below 35 °C: that is quiet). 5 s after the fire is gone the next flame starts a new pump sequence.', true],
+  ['After <code>WARMUP</code> is over, press the lighter’s gas button <b>without sparking</b>, 2–3 cm from the MQ-2, for 2 s.', 'The MQ-2 voltage on the LCD rises; 0.5 V above clean air: LCD <code>GAS</code>, fume LED orange, slow beeps, <b>no</b> sprinkler. Back to <code>OK</code> when the gas clears.', true],
+  ['Type <code>heat 10</code>, <code>heat 20</code>, <code>heat 30</code>, <code>heat 40</code>, <code>heat 50</code>, waiting 3 s between.', 'Fire class LED: green (LOW, no beeping) → blue (MODERATE, fast beeps) → yellow (HIGH) → orange (VERY HIGH) → red (EXTREME). LCD <code>FIRE:</code> follows. The pump sequence runs once, at <code>heat 10</code>.'],
   ['Type <code>heat 0</code>. Hold your hand on the DHT22 for a minute (or a hair dryer from 30 cm).', '<code>T:</code> on the LCD goes up a few degrees.'],
-  ['Type <code>tank 50</code>, then <code>tank 20</code>, then <code>tank 0</code>.', 'Tank LED blue → orange → red; LCD HALF → NEAR EMPTY → EMPTY. At 20 % the refill turns on (refill LED red), relay 2 runs 3 s, then <code>REF:3s!</code>.'],
-  ['With <code>tank 0</code>, flame at the flame sensor again.', 'Alarm and beeps, but the sprinkler stays <b>OFF</b>: it never pumps from an empty tank.', true],
+  ['Type <code>tank 50</code>, then <code>tank 20</code>, then <code>tank 0</code>.', 'Tank LED blue → orange → red; LCD HALF → NEAR EMPTY → EMPTY. At 20 % the refill turns on (refill LED red), relay 2 runs 3 s while the pretend tank fills back to 96 %, then stops.'],
+  ['Type <code>tank 0</code> and hold the flame at the flame sensor straight away.', 'Alarm and beeps, but the sprinkler stays <b>OFF</b> (it never pumps from an empty tank): the refill runs instead.', true],
   ['Type <code>tank 100</code>.', 'Tank LED green, <code>FULL</code>, refill off.'],
   ['Type <code>dist</code> holding your hand flat 10 cm under the HC-SR04.', '<code>Distance to the water: 10.0 cm</code> (± 1 cm).'],
   ['Type <code>real</code> and move your hand closer and farther.', 'TANK % goes up as your hand gets closer. Type <code>tank 60</code> to go back.'],
@@ -60,7 +61,7 @@ export function createTestPage({ page, getOptions, loadIntoSimulator }) {
 
       <h2>1. Upload the dry-test sketch</h2>
       <div class="notes">
-        <p>Same as the normal Fire Guard sketch, plus: the tank level is <b>pretended</b> (starts at 60 %, drains while spraying and fills while refilling, so a fire runs sprinkler 3 s → refill 3 s), and any pump stops after <b>3 s</b> so it never runs dry for long (<code>3s!</code> on the LCD). When the container is ready, go back to the normal sketch.</p>
+        <p>Same as the normal Fire Guard sketch, plus: the tank level is <b>pretended</b> (starts at 60 %), and a fire runs <b>one</b> pump sequence: sprinkler 3 s → refill 3 s, so the pumps never run dry for long. Needs no Serial Monitor: the MQ-2 calibrates itself 30 s after power-on. Made to survive pump noise (flame spikes ignored, LED board and LCD set up again every 10 s). When the container is ready, go back to the normal sketch.</p>
         <p>For the build with <b>5 RGB LEDs + PCA9685</b> and the <b>HC-SR04</b>.${match ? '' : ' <b>Your simulator is set to a different build</b>, so “Try it in the simulator” switches it to RGB LEDs + HC-SR04.'}</p>
       </div>
       <div class="row wrap tcodebar">

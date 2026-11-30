@@ -532,7 +532,7 @@ void loop() { delay(1000); }
         const code = await fg.testPage.getCode();
         await wait(50);
         ok('Tests page: shows every test case with a tick box', document.querySelectorAll('#testPage .tcases input[type=checkbox]').length === fg.testPage.cases.length && fg.testPage.cases.length >= 12);
-        ok('Tests page: shows the dry-test sketch', /DRY TEST/.test($('tCode').textContent) && /MAX_PUMP_MS/.test(code));
+        ok('Tests page: shows the dry-test sketch', /DRY TEST/.test($('tCode').textContent) && /SPRAY_MS/.test(code));
         ok('Tests page: lighter tests are marked', document.querySelectorAll('#testPage .tcases .badge').length >= 3);
         ok('Tests page: 3D controls hidden off the workbench', getComputedStyle(document.querySelector('.top .run')).display === 'none');
         fg.showPage('bench'); await wait(50);
