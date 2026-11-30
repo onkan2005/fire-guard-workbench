@@ -490,9 +490,11 @@ void loop() {
   else setRGB(RGB_FIRE, RED);
   setRGB(RGB_FUME, flame ? RED : gasPpm >= GAS_ALARM_PPM ? ORANGE : GREEN);
 
-  // ---- buzzer: fast beeps for fire, slow for gas ----
+  // ---- buzzer: fast beeps for a flame or a real fire (class MODERATE+), slow for gas ----
+  // Fire class LOW (green LED) is only "warm": a DHT22 still warm from the flame stays at 35 C+ for
+  // minutes after the fire is out, so LOW alone stays silent (it kept beeping after every test).
   bool gas = gasPpm >= GAS_ALARM_PPM;
-  int period = cls > 0 || flame ? 250 : gas ? 750 : 0;
+  int period = cls >= 2 || flame ? 250 : gas ? 750 : 0;
   digitalWrite(BUZZER_PIN, period > 0 && now % (2 * period) < period ? HIGH : LOW);
 
   // ---- LCD ----
