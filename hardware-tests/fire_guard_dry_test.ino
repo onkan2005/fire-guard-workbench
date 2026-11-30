@@ -23,8 +23,8 @@
 //     it clears again below +0.3 V. The LCD shows the MQ-2 voltage. So switch it on in clean air.
 //
 // Made to survive pump and relay noise:
-//   - Flame: the sensor is read thousands of times a second, and a flame only counts when its DO is LOW
-//     a quarter of the time in two 0.25 s windows in a row, so noise spikes are ignored. While a pump runs
+//   - Flame: the sensor is read thousands of times a second; a flame counts when its DO goes LOW (even
+//     briefly: a lighter makes it blink) in 2 of the last four 0.25 s windows, so a single spike is ignored. While a pump runs
 //     (and 0.5 s after every relay click) it is not trusted at all: pump noise pulls it LOW like a flame.
 //     A real flame flickers, so it is held for 1.5 s. GPIO27 has the pull-up on: a loose wire = no flame.
 //   - Heat: the room's own temperature is learned slowly, so a hot room (33-35 C) is not a fire.
@@ -63,6 +63,12 @@
 #define RELAY_REF     17   // IN2 -> refill pump
 #define BUZZER_PIN    19
 
+// Most flame sensor modules pull DO LOW for a flame (their DO LED lights at the same time). A few do the opposite.
+// Check yours with no flame: if the LCD shows "F99%" (or the multimeter reads about 0 V on DO) and a lighter
+// makes it drop to F0% (DO about 3.3 V), set this to false.
+const bool FLAME_ACTIVE_LOW = true;
+bool flameSignal() { return digitalRead(FLAME_PIN) == (FLAME_ACTIVE_LOW ? LOW : HIGH); }
+
 // ---- RGB LEDs: LED n uses PCA9685 channels 3n (red), 3n+1 (green), 3n+2 (blue) ----
 #define RGB_SPR   0   // sprinkler pump: blue standby, green spraying
 #define RGB_REF   1   // refill pump: off, or red / blue / green as the tank fills
@@ -80,7 +86,7 @@ const int RED[3]    = {255, 0, 0};
 // ---- tuning ----
 const float FIRE_RISE_C   = 8;      // heat alone is a fire when it is this far above the room ...
 const float FIRE_MIN_C    = 36;     // ... and at least this hot
-const int FLAME_MIN_PCT   = 25;     // a 0.25 s window counts as "flame" when DO was LOW this much of the time
+const int FLAME_MIN_READS = 3;      // a 0.25 s window counts as "flame" when DO was LOW in at least 3 readings (a few ms)
 const float LOUD_TEMP_C   = 45;     // fire class MODERATE from here: the buzzer beeps even without a flame
 const float GAS_RISE_V    = 0.5;    // GAS when the MQ-2 is this far above clean air ...
 const float GAS_CLEAR_V   = 0.3;    // ... and clear again below this
@@ -128,7 +134,7 @@ bool flame = false;
 unsigned long lastFlameSeen = 0;
 int flameLow = 0;                // LOW readings of the flame sensor in this 0.25 s window (pumps off)
 int flameReads = 0;              // all readings in this window (pumps off)
-int flameWindows = 0;            // "flame" windows in a row
+int flameHist = 0;               // the last four 0.25 s windows: bit set = the sensor said "flame" in it
 int flamePct = 0;                // % of the last second the flame sensor said "flame" (LCD)
 int pctLow[4] = {0, 0, 0, 0};
 int pctAll[4] = {0, 0, 0, 0};
@@ -397,7 +403,8 @@ void handleSerial() {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(FLAME_PIN, INPUT_PULLUP);  // built-in pull-up: a loose DO wire reads "no flame" instead of random on/off
+  // built-in pull resistor towards "no flame": a loose DO wire reads "no flame" instead of random on/off
+  pinMode(FLAME_PIN, FLAME_ACTIVE_LOW ? INPUT_PULLUP : INPUT_PULLDOWN);
   pinMode(TRIG_PIN, OUTPUT);
   digitalWrite(TRIG_PIN, LOW);
   pinMode(ECHO_PIN, INPUT);
@@ -443,7 +450,7 @@ void setup() {
   int bootLow = 0;
   int bootReads = 0;
   unsigned long t0 = millis();
-  while (millis() - t0 < 1500) { bootReads++; if (digitalRead(FLAME_PIN) == LOW) bootLow++; delay(2); }
+  while (millis() - t0 < 1500) { bootReads++; if (flameSignal()) bootLow++; delay(2); }
   bootPct = bootReads > 0 ? bootLow * 100 / bootReads : 0;
   if (bootPct >= 10) {
     bootWarnUntil = millis() + 8000;
@@ -464,7 +471,7 @@ void loop() {
   // Flame: read on every pass, but TRUST it only while both pumps are off and quiet. A running pump (and every
   // relay click) puts noise on the wires that pulls the flame sensor's DO LOW, exactly like a real flame.
   bool quiet = !relayOn[0] && !relayOn[1] && now - lastRelaySwitch > QUIET_MS;
-  if (quiet) { flameReads++; if (digitalRead(FLAME_PIN) == LOW) flameLow++; }
+  if (quiet) { flameReads++; if (flameSignal()) flameLow++; }
 
   if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
     lastDht = now;
@@ -485,17 +492,18 @@ void loop() {
   if (now - lastFast < 250) return;
   lastFast = now;
 
-  // ---- flame: two windows in a row with DO LOW at least 25 % of the time (0.5 s) = a flame ----
+  // ---- flame: the sensor said "flame" in 2 of the last 4 windows (1 s) = a flame ----
   // While a pump runs, "flame" keeps its last quiet value: pump noise can never start or keep a fire going.
   pctLow[pctAt] = flameLow; pctAll[pctAt] = flameReads; pctAt = (pctAt + 1) % 4;
   int sumLow = 0;
   int sumAll = 0;
   for (int i = 0; i < 4; i++) { sumLow += pctLow[i]; sumAll += pctAll[i]; }
   if (sumAll > 0) flamePct = sumLow * 100 / sumAll;
-  bool window = flameReads >= 4 && flameLow * 100 >= flameReads * FLAME_MIN_PCT;
+  bool window = flameLow >= FLAME_MIN_READS;   // the sensor said "flame" for at least a few ms in this 0.25 s
   if (quiet) {
-    flameWindows = window ? flameWindows + 1 : 0;
-    if (flameWindows >= 2) lastFlameSeen = now;
+    flameHist = ((flameHist << 1) | (window ? 1 : 0)) & 15;   // the last 4 windows = the last second
+    int hits = (flameHist & 1) + ((flameHist >> 1) & 1) + ((flameHist >> 2) & 1) + ((flameHist >> 3) & 1);
+    if (hits >= 2) lastFlameSeen = now;   // a real flame blinks the sensor again and again: 2 of 4 windows
     flame = lastFlameSeen > 0 && now - lastFlameSeen < FLAME_HOLD_MS;
   }
   flameLow = 0;

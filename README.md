@@ -107,8 +107,8 @@ record it again, open the workbench with the Browser visible and run, in the con
 
 ## What counts as a fire
 
-- **Flame**: the flame sensor's DO must be LOW at least a quarter of the time for half a second, read only while both
-  pumps are off and quiet (pump noise pulls DO LOW like a flame). GPIO27 uses the ESP32's pull-up, so a loose DO wire
+- **Flame**: the flame sensor's DO goes LOW (even briefly: a lighter makes it blink) in 2 of the last four 0.25 s
+  windows, read only while both pumps are off and quiet (pump noise pulls DO LOW like a flame). GPIO27 uses the ESP32's pull-up, so a loose DO wire
   reads "no flame". After each spray volume the pump stops 1.3 s to look again.
 - **Heat**: 8 °C above the room's own temperature (learned slowly while there is no fire) and at least 36 °C, so a
   hot room or a warm box is not a fire.
