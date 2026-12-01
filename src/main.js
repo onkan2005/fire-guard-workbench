@@ -926,6 +926,29 @@ const fitSmall = () => {
   $('hud').classList.toggle('closed', phone.matches); $('hudToggle').setAttribute('aria-expanded', !phone.matches); $('hudToggle').textContent = phone.matches ? 'Controls ▸' : 'Controls ▾';
 };
 narrow.addEventListener('change', fitSmall); phone.addEventListener('change', fitSmall); fitSmall();
+// ---------- phones: bottom navigation + slide-up sheets (Guide, Simulate, Code, View) and a Run button ----------
+{
+  const SHEETS = { guide: '.panel.left', sim: '#hud', code: '.panel.right', view: 'header.top .tools' };
+  const setSheet = name => {
+    const cur = document.body.dataset.sheet || '', next = name === cur ? '' : name;
+    document.body.dataset.sheet = next;
+    for (const [k, sel] of Object.entries(SHEETS)) document.querySelector(sel).classList.toggle('msheet-on', k === next);
+    document.querySelectorAll('#mnav [data-sheet]').forEach(b => { b.classList.toggle('on', b.dataset.sheet === next); b.setAttribute('aria-pressed', b.dataset.sheet === next); });
+  };
+  document.querySelectorAll('#mnav [data-sheet]').forEach(b => b.onclick = () => setSheet(b.dataset.sheet));
+  for (const [k, sel] of Object.entries(SHEETS)) {
+    const x = document.createElement('button'); x.className = 'mclose'; x.setAttribute('aria-label', 'Close'); x.textContent = '✕'; x.onclick = () => setSheet(k);
+    document.querySelector(sel).appendChild(x);
+  }
+  narrow.addEventListener('change', () => { if (!narrow.matches) setSheet(''); });
+  // closing the sheet when another page opens
+  document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => { if (document.body.dataset.sheet) setSheet(''); }));
+  // the folded LED panel is a row of dots on phones: tap it to see the names
+  $('ledpanel').addEventListener('click', e => { if (narrow.matches && $('ledpanel').classList.contains('closed') && !e.target.closest('#lpToggle')) $('lpToggle').click(); });
+  const fab = $('mRun');
+  fab.onclick = () => (rt.state === 'running' ? $('stop') : $('run')).click();
+  new MutationObserver(() => { const on = $('status').classList.contains('running'); fab.textContent = on ? '■' : '▶'; fab.classList.toggle('running', on); fab.setAttribute('aria-label', on ? 'Stop the sketch' : 'Upload and run the sketch'); }).observe($('status'), { attributes: true, childList: true });
+}
 $('hudToggle').onclick = () => { const c = $('hud').classList.toggle('closed'); $('hudToggle').setAttribute('aria-expanded', !c); $('hudToggle').textContent = c ? 'Controls ▸' : 'Controls ▾'; };
 renderLedPanel();
 
