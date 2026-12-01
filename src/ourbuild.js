@@ -36,6 +36,13 @@ export const OUR_ZONE = { buzz: 'house', lcd: 'lid', rgb: 'lid' };
 // parts hanging under the lid: their pins point down into the box, so the jumpers plug in from below
 export const OUR_FLIP = ['rgb', 'lcd'];
 export const LID_Y = 42; // underside of the closed lid (= top of the box walls)
+// The lid swings on a hinge along the box's front edge (top of the front wall). Open = flipped over and lying
+// on the table in front of the box, inside facing up, like the photo. lidMatrix(a) moves anything fixed to the lid.
+export const HINGE = new THREE.Vector3(0, LID_Y + 3, 136);
+export function lidMatrix(a) {
+  const t = Math.min(1, Math.max(0, (a / Math.PI - 0.6) / 0.4)), drop = -(LID_Y + 3) * t * t * (3 - 2 * t); // lowered onto the table as it flips over
+  return new THREE.Matrix4().makeTranslation(HINGE.x, HINGE.y + drop, HINGE.z).multiply(new THREE.Matrix4().makeRotationX(a)).multiply(new THREE.Matrix4().makeTranslation(-HINGE.x, -HINGE.y, -HINGE.z));
+}
 const LED_X = [-64, -52, -41, -30, -16], LED_Z = 34, LED_NAMES = ['Sprinkler pump', 'Refill pump', 'Tank level', 'Fire class', 'FUME'];
 
 // ESP32 pins: ESP_LEFT (3V3 … 5V) in BB-A row j, ESP_RIGHT (GND … CLK) in BB-B row a, both columns 41 → 23.
@@ -106,7 +113,7 @@ function breadboard(g, id) {
   t.position.set(BBX + 95, 14, B.z); g.add(t);
 }
 export function buildOurDecor(scene) {
-  const g = new THREE.Group(); g.visible = false; scene.add(g);
+  let g = new THREE.Group(); g.visible = false; scene.add(g);
   breadboard(g, 'A'); breadboard(g, 'B');
   for (const d of DIVIDERS) {
     for (const [c0, c1, r, bands] of d.res) resistor(g, c0, c1, r, bands);
@@ -123,8 +130,9 @@ export function buildOurDecor(scene) {
   for (const [ww, dd, x, z] of [[w + 2, 2.5, cx, E.minZ], [w + 2, 2.5, cx, E.maxZ], [2.5, d, E.minX, cz], [2.5, d, E.maxX, cz]]) box(g, ww, 1.6, dd, rim, x, E.h, z);
   // the closed lid: dark grey and see-through here so the wiring stays visible. The LCD screen sits in a window,
   // the 5 RGB LEDs poke through holes, each with its tape label, like the real lid.
-  const lidM = new THREE.MeshStandardMaterial({ color: '#2e343a', roughness: 0.55, transparent: true, opacity: 0.3, depthWrite: false });
-  const W0 = { x0: 32, x1: 114, z0: 56, z1: 84 }, LY = LID_Y;
+  const lidM = new THREE.MeshStandardMaterial({ color: '#2e343a', roughness: 0.55, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
+  const W0 = { x0: 32, x1: 114, z0: 56, z1: 84 }, LY = LID_Y, box0 = g;
+  const lidG = new THREE.Group(); lidG.matrixAutoUpdate = false; g.add(lidG); g = lidG; // everything below, up to the label, is part of the lid
   for (const [x0, x1, z0, z1] of [[E.minX, E.maxX, E.minZ, W0.z0], [E.minX, E.maxX, W0.z1, E.maxZ], [E.minX, W0.x0, W0.z0, W0.z1], [W0.x1, E.maxX, W0.z0, W0.z1]]) {
     const m = box(g, x1 - x0, 3, z1 - z0, lidM, (x0 + x1) / 2, LY, (z0 + z1) / 2); m.castShadow = false; m.renderOrder = 3;
   }
@@ -136,7 +144,9 @@ export function buildOurDecor(scene) {
     const lab = canvasTex(10, 22, c => { c.fillStyle = '#ece9df'; c.fillRect(-5, -11, 10, 22); c.save(); c.rotate(-Math.PI / 2); txt(c, LED_NAMES[i], 0, 0, 2.3, '#1b2228', 'center', 700); c.restore(); }, 16);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(10, 22), new THREE.MeshBasicMaterial({ map: lab })); m.rotation.x = -Math.PI / 2; m.position.set(x, LY + 3.15, LED_Z + 17); g.add(m);
   });
-  const lt = tag('LID (closed, see-through): LCD + 5 RGB LEDs', 5, '#ffffff', 'rgba(15,20,25,.85)', '#9aa3ab'); lt.position.set(cx, LY + 16, E.maxZ + 6); g.add(lt);
+  const lt = tag('LID: LCD + 5 RGB LEDs', 5, '#ffffff', 'rgba(15,20,25,.85)', '#9aa3ab'); lt.position.set(cx, LY + 16, E.maxZ - 30); g.add(lt);
+  g = box0;
+  const hinge = mat('#2a2f35'); for (const x of [-90, 90]) { const hg = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 18, 12), hinge); hg.rotation.z = Math.PI / 2; hg.position.copy(HINGE).setX(x); g.add(hg); }
   const bt = tag('CONTROL BOX', 6, '#ffd36b', 'rgba(15,20,25,.85)', '#ffd36b'); bt.position.set(cx, E.h + 14, E.minZ); g.add(bt);
   // GND bridge: BB-A top − rail ↔ BB-B bottom − rail, round the right end of the boards (part of the rail strip, always there)
   const a = hole('A', 63, 'tn'), b = hole('B', 63, 'bn');
@@ -146,5 +156,6 @@ export function buildOurDecor(scene) {
   // where the house / tank / pump cables leave the box: a hole in the back wall
   const gland = new THREE.Vector3(-60, E.h + 2, E.minZ);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(7, 1.6, 10, 24), mat('#15181b')); ring.position.set(gland.x, E.h - 7, E.minZ); g.add(ring);
-  return { group: g, ...E, gland };
+  const setLid = a => { lidG.matrix.copy(lidMatrix(a)); lidG.matrixWorldNeedsUpdate = true; };
+  return { group: g, ...E, gland, setLid };
 }
