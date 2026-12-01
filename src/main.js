@@ -13,6 +13,7 @@ import { createShop } from './shop.js';
 import { createCalibration } from './calibrate.js';
 import { createTestPage } from './testpage.js';
 import { createCriteriaPage } from './criteria.js';
+import { createLayoutPage } from './layout.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -369,13 +370,14 @@ const testPage = createTestPage({ page: $('testPage'), getOptions: () => options
     editor.value = buildSketch(options);              // so switching the build doesn't ask about edited code
     editor.value = code; save(); showPage('bench'); run();
   } });
+const layoutPage = createLayoutPage({ page: $('layoutPage') });
 let critPage = null; // created once window.__fg exists (it drives the simulator)
 function showPage(name) {
-  const shopOn = name === 'shop', calOn = name === 'cal', testOn = name === 'test', critOn = name === 'crit';
-  $('shopPage').hidden = !shopOn; $('calPage').hidden = !calOn; $('testPage').hidden = !testOn; $('critPage').hidden = !critOn; document.querySelector('main.app').hidden = shopOn || calOn || testOn || critOn;
+  const shopOn = name === 'shop', calOn = name === 'cal', testOn = name === 'test', critOn = name === 'crit', layOn = name === 'layout';
+  $('shopPage').hidden = !shopOn; $('calPage').hidden = !calOn; $('testPage').hidden = !testOn; $('critPage').hidden = !critOn; $('layoutPage').hidden = !layOn; document.querySelector('main.app').hidden = shopOn || calOn || testOn || critOn || layOn;
   document.body.classList.toggle('page-shop', shopOn); document.body.classList.toggle('page-cal', calOn); document.body.classList.toggle('page-test', testOn || critOn);
   document.querySelectorAll('[data-page]').forEach(b => { b.classList.toggle('on', b.dataset.page === name); b.setAttribute('aria-selected', b.dataset.page === name); });
-  if (shopOn) shop.render(); else if (calOn) cal.render(); else if (testOn) testPage.render(); else if (critOn) { critPage = critPage || createCriteriaPage({ page: $('critPage'), fg: window.__fg }); critPage.render(); } else S.renderer.domElement.dispatchEvent(new Event('resize'));
+  if (layOn) layoutPage.render(); else if (shopOn) shop.render(); else if (calOn) cal.render(); else if (testOn) testPage.render(); else if (critOn) { critPage = critPage || createCriteriaPage({ page: $('critPage'), fg: window.__fg }); critPage.render(); } else S.renderer.domElement.dispatchEvent(new Event('resize'));
   try { localStorage.setItem('fireguard-page', name); } catch { }
 }
 document.querySelectorAll('[data-page]').forEach(b => b.onclick = () => showPage(b.dataset.page));
@@ -398,7 +400,7 @@ addEventListener('keydown', e => {
   if (e.key === '[') $('toggleLeft').click();
   if (e.key === ']') $('toggleRight').click();
 });
-setTimeout(() => { try { const pg = localStorage.getItem('fireguard-page'); if (pg === 'shop' || pg === 'cal' || pg === 'test' || pg === 'crit') showPage(pg); } catch { } });
+setTimeout(() => { try { const pg = localStorage.getItem('fireguard-page'); if (pg === 'shop' || pg === 'cal' || pg === 'test' || pg === 'crit' || pg === 'layout') showPage(pg); } catch { } });
 
 // ---------- build options UI ----------
 function renderOptions() {
