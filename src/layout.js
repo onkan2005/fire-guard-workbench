@@ -3,6 +3,7 @@
 // with that one wire highlighted.
 import { guideFor, DEFAULT_OPTIONS } from './guide.js';
 import { ourPinTargets } from './ourbuild.js';
+import { drawLayout2D } from './layout2d.js';
 
 const KEY = 'fireguard-layout-ticks-v2';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -31,11 +32,15 @@ export function createLayoutPage({ page, label, showWire }) {
         <p><b>Dividers are bare resistors in BB-A's top half</b> (each column a–e is one strip). MQ-2: AO → col 44, <b>10k</b> col 44→47, <b>20k</b> col 47→50; col 47 → GPIO34, col 50 → GND rail. Echo: ECHO → col 53, <b>1k</b> 53→56, <b>1k</b> 56→59, <b>1k</b> 59→62; col 56 → GPIO35, col 62 → GND rail.</p>
         <p><b>In the house:</b> DHT22, MQ-2, flame sensor and the buzzer, on one cable through the hole. <b>On the lid:</b> the LCD and the 5 RGB LEDs, fed from the servo shield's signal pins by one ribbon.</p>
       </div>
+      <h2>2D drawing <small class="mu">top view, control box to scale · hover a wire for both ends · click a part to show only its wires</small></h2>
+      <div class="lywrap" id="ly2d"></div>
       <h2>Wires <small class="mu">${done} / ${all.length} done</small></h2>
       <div class="lylist">${st.map((s, si) => `<section class="lystep"><h3>${si + 1}. ${esc(s.title)}</h3><table class="lyt"><tbody>${s.wires.map(([a, b, color]) => {
         const k = a + '>' + b;
-        return `<tr class="${ticks[k] ? 'done' : ''}"><td><input type="checkbox" data-k="${esc(k)}" ${ticks[k] ? 'checked' : ''} aria-label="Done"></td><td><i class="sw" style="background:${color}"></i></td><td>${name(a)}</td><td class="mu">→</td><td>${name(b)}</td><td><button class="sm" data-a="${esc(a)}" data-b="${esc(b)}" title="Show this wire in 3D">3D</button></td></tr>`;
+        return `<tr class="${ticks[k] ? 'done' : ''}" data-row="${esc(k)}"><td><input type="checkbox" data-k="${esc(k)}" ${ticks[k] ? 'checked' : ''} aria-label="Done"></td><td><i class="sw" style="background:${color}"></i></td><td>${name(a)}</td><td class="mu">→</td><td>${name(b)}</td><td><button class="sm" data-a="${esc(a)}" data-b="${esc(b)}" title="Show this wire in 3D">3D</button></td></tr>`;
       }).join('')}</tbody></table></section>`).join('')}</div>`;
+    const d2 = drawLayout2D(page.querySelector('#ly2d'), all, name);
+    page.querySelectorAll('tr[data-row]').forEach(tr => { tr.onmouseenter = () => d2.highlight(tr.dataset.row, true); tr.onmouseleave = () => d2.highlight(tr.dataset.row, false); });
     page.querySelector('#lyOpen').onclick = () => showWire(null, null);
     page.querySelector('#lyClear').onclick = () => { ticks = {}; save(); render(); };
     page.querySelectorAll('input[data-k]').forEach(cb => cb.onchange = () => { ticks[cb.dataset.k] = cb.checked; save(); render(); });
