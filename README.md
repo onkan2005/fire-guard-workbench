@@ -40,6 +40,14 @@ To use it in a Laravel app, copy this folder into `public/workbench` and open `/
 
 Your wires, board positions and code are saved in the browser (localStorage).
 
+## Our build (the team's real box)
+
+**Our build** (top bar, next to Bench layout / Assembled) shows the real control box in 3D with the same pins and wires:
+two 830-point breadboards with the ESP32 straddling the gap (a 38-pin DevKit is too wide for one breadboard), BB-A top rails
+3V3/GND, BB-B bottom rails 5V/GND, the dividers as bare resistors in BB-A, relay and battery on the left, the servo shield in
+front, and the LCD and 5 RGB LEDs mounted in the (see-through) lid. DHT22, MQ-2, flame sensor and buzzer sit in the house.
+The **Our layout** page is the matching rewire checklist: every wire end names its real hole, and **3D** shows that wire.
+
 ## The build
 
 The workbench shows the team's one build. There are no options to switch any more:

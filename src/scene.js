@@ -13,6 +13,7 @@ export const VIEWS = {
   leds: { pos: [105, 200, 300], target: [105, 5, 80] },
   pumps: { pos: [-60, 150, 10], target: [-95, 5, -170] },
   house: { pos: [105, 150, -110], target: [108, 40, -322] },
+  ours: { pos: [10, 330, 360], target: [15, 0, 70] },
 };
 
 export function createScene(host) {
