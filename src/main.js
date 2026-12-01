@@ -437,7 +437,7 @@ let critPage = null; // created once window.__fg exists (it drives the simulator
 function showPage(name) {
   const shopOn = name === 'shop', calOn = name === 'cal', testOn = name === 'test', critOn = name === 'crit', layOn = name === 'layout';
   $('shopPage').hidden = !shopOn; $('calPage').hidden = !calOn; $('testPage').hidden = !testOn; $('critPage').hidden = !critOn; $('layoutPage').hidden = !layOn; document.querySelector('main.app').hidden = shopOn || calOn || testOn || critOn || layOn;
-  document.body.classList.toggle('page-shop', shopOn); document.body.classList.toggle('page-cal', calOn); document.body.classList.toggle('page-test', testOn || critOn);
+  document.body.classList.toggle('page-shop', shopOn); document.body.classList.toggle('page-cal', calOn); document.body.classList.toggle('page-test', testOn || critOn); document.body.classList.toggle('page-layout', layOn);
   document.querySelectorAll('[data-page]').forEach(b => { b.classList.toggle('on', b.dataset.page === name); b.setAttribute('aria-selected', b.dataset.page === name); });
   if (layOn) layoutPage.render(); else if (shopOn) shop.render(); else if (calOn) cal.render(); else if (testOn) testPage.render(); else if (critOn) { critPage = critPage || createCriteriaPage({ page: $('critPage'), fg: window.__fg }); critPage.render(); } else S.renderer.domElement.dispatchEvent(new Event('resize'));
   try { localStorage.setItem('fireguard-page', name); } catch { }

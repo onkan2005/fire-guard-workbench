@@ -127,10 +127,20 @@ const partRect = (g, id, x0, z0, x1, z1, fill, stroke, name) => {
   if (name) el('text', { x: X((x0 + x1) / 2), y: Y(z1) + 13, class: 'lt pn', 'text-anchor': 'middle' }, g, name);
 };
 
-export function drawLayout2D(host, wires, describe) {
+// areas the jump buttons fly to (drawing units)
+const AREAS = { all: [0, 0, 1430, 1070], house: [10, 10, 455, 300], tanks: [460, 10, 450, 300], box: [30, 385, 880, 670], esp: [X(-10), Y(-62), 330, 260], lid: [950, 390, 470, 670] };
+
+export function drawLayout2D(host, wires, describe, opts = {}) {
   host.innerHTML = '';
-  const svg = el('svg', { viewBox: '0 0 1430 1070', role: 'img', 'aria-label': 'Top-down wiring drawing of the real build' }, host);
-  const tip = document.createElement('div'); tip.className = 'lytip'; tip.hidden = true; host.appendChild(tip);
+  const bar = document.createElement('div'); bar.className = 'lybar';
+  bar.innerHTML = `<div class="lyjump" role="group" aria-label="Jump to">${[['all', 'All'], ['house', 'House'], ['tanks', 'Tanks'], ['box', 'Box'], ['esp', 'ESP32'], ['lid', 'Lid']].map(([k, n]) => `<button class="sm" data-area="${k}">${n}</button>`).join('')}</div>
+    <div class="lyzoom"><button class="sm" data-z="out" aria-label="Zoom out">−</button><button class="sm" data-z="in" aria-label="Zoom in">+</button><button class="sm lyall" data-z="clear" hidden>Show all wires</button></div>`;
+  host.appendChild(bar);
+  const view = document.createElement('div'); view.className = 'lyview'; host.appendChild(view);
+  const svg = el('svg', { viewBox: AREAS.all.join(' '), role: 'img', 'aria-label': 'Top-down wiring drawing of the real build', preserveAspectRatio: 'xMidYMid meet' }, view);
+  const tip = document.createElement('div'); tip.className = 'lytip'; tip.hidden = true; view.appendChild(tip);
+  const sheet = document.createElement('div'); sheet.className = 'lysheet'; sheet.hidden = true; view.appendChild(sheet);
+  const hint = document.createElement('div'); hint.className = 'lyhint'; hint.textContent = 'Drag to move · pinch or +/− to zoom · tap a wire for its ends'; view.appendChild(hint);
   const P = pinMap(), routes = routeAll(wires, P);
   const gZ = el('g', {}, svg), gP = el('g', {}, svg), gW = el('g', {}, svg), gL = el('g', {}, svg);
 
@@ -231,12 +241,84 @@ export function drawLayout2D(host, wires, describe) {
     const d = pathD(routes.get(i)), g = el('g', { class: 'wire', 'data-k': a + '>' + b }, gW);
     el('path', { d, class: 'halo' }, g); el('path', { d, class: 'core', stroke: color }, g); el('path', { d, class: 'hit' }, g);
     for (const id of [a, b]) el('circle', { cx: P[id].x, cy: P[id].y, r: 2.6, class: 'end', stroke: color }, g);
-    g.addEventListener('mouseenter', e => { g.classList.add('hl'); tip.hidden = false; tip.innerHTML = `${describe(a)}<br>→ ${describe(b)}`; move(e); });
-    g.addEventListener('mousemove', e => move(e));
-    g.addEventListener('mouseleave', () => { g.classList.remove('hl'); tip.hidden = true; });
+    g.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse' || drag) return; g.classList.add('hl'); tip.hidden = false; tip.innerHTML = `${describe(a)}<br>→ ${describe(b)}`; move(e); });
+    g.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !tip.hidden) move(e); });
+    g.addEventListener('pointerleave', () => { if (sel !== i) g.classList.remove('hl'); tip.hidden = true; });
     return g;
   });
-  function move(e) { const r = host.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - r.left + 14, r.width - 320) + 'px'; tip.style.top = (e.clientY - r.top + 14) + 'px'; }
+  function move(e) { const r = view.getBoundingClientRect(); tip.style.left = Math.max(4, Math.min(e.clientX - r.left + 14, r.width - 290)) + 'px'; tip.style.top = Math.min(e.clientY - r.top + 14, r.height - 70) + 'px'; }
+  // tapped / clicked wire: a panel with both ends, Done and 3D
+  let sel = null;
+  function select(i) {
+    if (sel != null) items[sel].classList.remove('hl', 'sel');
+    sel = i; tip.hidden = true;
+    if (i == null) { sheet.hidden = true; return; }
+    const [a, b, color] = wires[i], k = a + '>' + b, done = opts.isDone ? opts.isDone(k) : false;
+    items[i].classList.add('hl', 'sel');
+    sheet.hidden = false;
+    sheet.innerHTML = `<i class="sw" style="background:${color}"></i><div class="ends"><div>${describe(a)}</div><div>→ ${describe(b)}</div></div>
+      <div class="acts">${opts.toggleDone ? `<label class="chk big"><input type="checkbox" ${done ? 'checked' : ''}> Done</label>` : ''}${opts.open3D ? '<button class="sm" data-3d>3D</button>' : ''}<button class="sm" data-x aria-label="Close">✕</button></div>`;
+    const cb = sheet.querySelector('input'); if (cb) cb.onchange = () => opts.toggleDone(k, cb.checked);
+    const b3 = sheet.querySelector('[data-3d]'); if (b3) b3.onclick = () => opts.open3D(a, b);
+    sheet.querySelector('[data-x]').onclick = () => select(null);
+  }
+
+  // ---------- pan / zoom (mouse drag, touch drag, pinch, buttons, ctrl+wheel) ----------
+  let vb = AREAS.all.slice(), anim = null, drag = null;
+  const pts = new Map();
+  const setVB = v => { vb = v; svg.setAttribute('viewBox', v.map(n => n.toFixed(1)).join(' ')); };
+  const flyTo = to => {
+    const from = vb.slice(), t0 = performance.now(); cancelAnimationFrame(anim);
+    const step = now => { const t = Math.min(1, (now - t0) / 350), e = 1 - Math.pow(1 - t, 3); setVB(from.map((f, k) => f + (to[k] - f) * e)); if (t < 1) anim = requestAnimationFrame(step); };
+    anim = requestAnimationFrame(step);
+  };
+  // drawing units per screen pixel (the svg keeps its aspect ratio, so take the larger scale)
+  const unit = () => { const r = svg.getBoundingClientRect(); return Math.max(vb[2] / r.width, vb[3] / r.height); };
+  const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(), u = unit(); return [vb[0] + vb[2] / 2 + (cx - r.left - r.width / 2) * u, vb[1] + vb[3] / 2 + (cy - r.top - r.height / 2) * u]; };
+  const zoomAt = (f, cx, cy) => {
+    const [px, py] = toSvg(cx, cy), w = Math.min(1430 * 1.6, Math.max(120, vb[2] / f)), h = vb[3] * w / vb[2];
+    setVB([px - (px - vb[0]) * w / vb[2], py - (py - vb[1]) * h / vb[3], w, h]);
+  };
+  svg.addEventListener('pointerdown', e => {
+    cancelAnimationFrame(anim); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, moved: 0, target: e.target, vb: vb.slice() };
+    else drag = { pinch: true, moved: 99 };
+    svg.setPointerCapture(e.pointerId); hint.classList.add('gone');
+  });
+  svg.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size >= 2) {
+      const [p1, p2] = [...pts.values()], d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+      const other = [...pts.entries()].find(([id]) => id !== e.pointerId)[1], d0 = Math.hypot(prev[0] - other[0], prev[1] - other[1]);
+      if (d0 > 0) zoomAt(d / d0, (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2);
+      const u = unit(); setVB([vb[0] - (e.clientX - prev[0]) * u / 2, vb[1] - (e.clientY - prev[1]) * u / 2, vb[2], vb[3]]);
+      return;
+    }
+    if (!drag || drag.pinch) return;
+    drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
+    if (drag.moved > 5) { const u = unit(); setVB([vb[0] - (e.clientX - prev[0]) * u, vb[1] - (e.clientY - prev[1]) * u, vb[2], vb[3]]); tip.hidden = true; }
+  });
+  const up = e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size || !drag) { if (!pts.size) drag = null; return; }
+    if (drag.moved <= 5) { // a tap or click: a wire opens its panel, a part shows only its wires, empty space closes both
+      const w = drag.target.closest && drag.target.closest('.wire'), p = drag.target.closest && drag.target.closest('[data-part]');
+      if (w) select(items.indexOf(w));
+      else if (p) setFocus(focus === p.dataset.part ? null : p.dataset.part);
+      else { select(null); }
+    }
+    drag = null;
+  };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  svg.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }, { passive: false });
+  bar.querySelectorAll('[data-area]').forEach(b => b.onclick = () => flyTo(AREAS[b.dataset.area]));
+  bar.querySelector('[data-z=in]').onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(1.5, r.left + r.width / 2, r.top + r.height / 2); };
+  bar.querySelector('[data-z=out]').onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(1 / 1.5, r.left + r.width / 2, r.top + r.height / 2); };
+  bar.querySelector('[data-z=clear]').onclick = () => setFocus(null);
+  // phones start on the control box, where most of the wiring is
+  if (matchMedia('(max-width: 700px)').matches) setVB(AREAS.box.slice());
   // pin labels for the modules outside the box and on the lid
   for (const [id, p] of Object.entries(P)) {
     if (p.zone === 'box' && !/^(relay|psu)\./.test(id)) continue;
@@ -246,11 +328,22 @@ export function drawLayout2D(host, wires, describe) {
     if (/^psu\./.test(id)) continue;
     el('text', { x: p.x, y: p.y - 6, class: 'lt pl', 'text-anchor': 'middle', transform: `rotate(-60 ${p.x} ${p.y - 6})` }, gL, id.split('.')[1]);
   }
-  // click a part: only its wires
+  // tap a part: only its wires
   let focus = null;
-  svg.addEventListener('click', e => {
-    const t = e.target.closest('[data-part]'); focus = t && focus !== t.dataset.part ? t.dataset.part : null;
+  function setFocus(f) {
+    focus = f; bar.querySelector('.lyall').hidden = !f;
     items.forEach((g, i) => { const [a, b] = wires[i]; g.classList.toggle('dim', !!focus && !a.startsWith(focus + '.') && !b.startsWith(focus + '.')); });
-  });
-  return { highlight(k, on) { const g = items.find(x => x.dataset.k === k); if (g) g.classList.toggle('hl', on); } };
+  }
+  const find = k => items.findIndex(x => x.dataset.k === k);
+  return {
+    highlight(k, on) { const i = find(k); if (i >= 0 && sel !== i) items[i].classList.toggle('hl', on); },
+    // from the checklist: open the wire's panel and fly to it
+    show(k) {
+      const i = find(k); if (i < 0) return;
+      const bb = items[i].getBBox(), pad = 60, w = Math.max(bb.width + pad * 2, 380), h = Math.max(bb.height + pad * 2, 300);
+      flyTo([bb.x + bb.width / 2 - w / 2, bb.y + bb.height / 2 - h / 2, w, h]); select(i);
+      view.scrollIntoView({ block: 'center' });
+    },
+    setDone(k, d) { const i = find(k); if (i >= 0) items[i].classList.toggle('done', d); if (sel === i) { const cb = sheet.querySelector('input'); if (cb) cb.checked = d; } },
+  };
 }
