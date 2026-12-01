@@ -14,7 +14,7 @@ import { createCalibration } from './calibrate.js';
 import { createTestPage } from './testpage.js';
 import { createCriteriaPage } from './criteria.js';
 import { createLayoutPage } from './layout.js';
-import { OUR_POSE, OUR_ZONE, OUR_HIDE, OUR_FLIP, ourPinTargets, buildOurDecor } from './ourbuild.js';
+import { OUR_POSE, OUR_ZONE, OUR_HIDE, OUR_FLIP, ourPinTargets, buildOurDecor, lidMatrix } from './ourbuild.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -82,6 +82,7 @@ function setLayout(mode, animate = true) {
   layout = mode;
   document.querySelectorAll('[data-layout]').forEach(b => { b.classList.toggle('on', b.dataset.layout === mode); b.setAttribute('aria-pressed', b.dataset.layout === mode); });
   wires.router = benchRouter; if (encl) encl.group.visible = false; S.dio.setAssembled(false); if (ties) ties.visible = false;
+  $('lidBtn').hidden = mode !== 'ours';
   placeOurPins(false); wires.refreshAll();
   const items = [...parts.values()].filter(p => !p.def.fixed && (p.def.assembled || OUR_POSE[p.id])).map(p => ({ p, from: { pos: p.group.position.clone(), quat: p.group.quaternion.clone() }, to: poseFor(p, mode) }));
   if (!animate) { items.forEach(({ p, to }) => { p.group.position.copy(to.pos); p.group.quaternion.copy(to.quat); p.group.updateMatrixWorld(true); }); finishLayout(); }
@@ -93,7 +94,7 @@ function finishLayout() {
   const ids = [...parts.values()].filter(p => isActive(p) && !p.def.fixed && (layout === 'bench' || zoneOf(p.id + '.') === 'box')).map(p => p.id);
   computeTrunk(ids);
   if (layout === 'assembled') { buildEnclosure(); wires.router = assembledRouter; }
-  else if (layout === 'ours') { placeOurPins(true); wires.router = oursRouter; }
+  else if (layout === 'ours') { placeOurPins(true); wires.router = oursRouter; applyLid(lidA); }
   else wires.router = benchRouter;
   S.dio.setAssembled(layout !== 'bench'); // drip shields + the flame sensor's shelf
   buildTies(); if (layout === 'ours') ties.visible = false; wires.refreshAll();
@@ -126,6 +127,31 @@ function placeOurPins(on) {
   for (const hid of OUR_HIDE) parts.get(hid).group.traverse(m => { if (m.isMesh && !m.userData.pin) { m.visible = !on; m.raycast = on ? noRay : THREE.Mesh.prototype.raycast; } });
   for (const p of parts.values()) p.group.updateMatrixWorld(true);
 }
+// ---------- the lid: hinged at the box's front edge; the LCD and the LED board are fixed to it ----------
+let lidA = 0, lidTo = 0, lidRaf = 0;
+const LID_PARTS = ['rgb', 'lcd'];
+function applyLid(a) {
+  lidA = a;
+  if (!ours || layout !== 'ours') return;
+  ours.setLid(a);
+  const L = lidMatrix(a), m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  for (const id of LID_PARTS) {
+    const pose = OUR_POSE[id], p = parts.get(id);
+    m.compose(new THREE.Vector3(...pose.pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(...pose.rot)), new THREE.Vector3(1, 1, 1)).premultiply(L);
+    m.decompose(p.group.position, q, s); p.group.quaternion.copy(q); p.group.updateMatrixWorld(true);
+    wires.refreshPart(id);
+  }
+}
+function setLidOpen(open, animate = true) {
+  lidTo = open ? Math.PI : 0;
+  const b = $('lidBtn'); b.textContent = open ? 'Close lid' : 'Open lid'; b.setAttribute('aria-pressed', open); b.classList.toggle('on', open);
+  cancelAnimationFrame(lidRaf);
+  if (!animate || layout !== 'ours') { applyLid(lidTo); return; }
+  let last = performance.now();
+  const step = now => { const d = Math.min(0.5, (now - last) / 1000); last = now; const dir = Math.sign(lidTo - lidA), n = lidA + dir * d * Math.PI / 0.9; applyLid(dir > 0 ? Math.min(lidTo, n) : Math.max(lidTo, n)); if (lidA !== lidTo) lidRaf = requestAnimationFrame(step); };
+  lidRaf = requestAnimationFrame(step);
+}
+$('lidBtn').onclick = () => setLidOpen(lidTo === 0);
 // Tidy right-angle runs: up out of the hole, across at one height, down into the other hole.
 // Breadboard jumpers stay low; wires to the relay, battery or shield clear them; lid wires clear the box wall.
 function oursRouter(w, a, b, seed) {
@@ -145,6 +171,11 @@ function oursRouter(w, a, b, seed) {
   if (lid) {
     // up from the box pin, across just under the lid, then up into the pin that hangs from the lid
     const first = za === 'lid', L = first ? a : b, O = first ? b : a, o1 = lift(O, 3);
+    if (L.up.y > -0.3) { // lid open (or opening): up and over the front wall, then down onto the pin
+      const l1 = lift(L, 4), H2 = Math.max(54, o1.y + 3, l1.y + 3) + (seed % 6) * 1.3, xo2 = l1.x + off * 0.6;
+      const pts = [O.start, o1, V3(o1.x, H2, o1.z), V3(xo2, H2, o1.z), V3(xo2, H2, l1.z), V3(l1.x, H2, l1.z), l1, L.start];
+      return first ? pts.reverse() : pts;
+    }
     const Hl = Math.max(o1.y + 2, L.start.y - 3 - (seed % 5) * 1.3), xo = L.start.x + off * 0.6;
     const pts = [O.start, o1, V3(o1.x, Hl, o1.z), V3(xo, Hl, o1.z), V3(xo, Hl, L.start.z), V3(L.start.x, Hl, L.start.z), L.start];
     return first ? pts.reverse() : pts;

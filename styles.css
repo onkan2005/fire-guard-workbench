@@ -509,3 +509,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
   .shoppage{padding:8px 12px 40px}
   .shoptop h1{font-size:18px}
 }
+
+/* lid button (Our build only) */
+.lidbtn.on{background:var(--brand-soft);border-color:rgba(255,106,61,.45);color:#ffb594}
+@media (max-width:700px){header.top .tools .lidbtn{width:100%;padding:10px}}
