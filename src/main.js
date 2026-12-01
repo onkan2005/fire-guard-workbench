@@ -14,6 +14,7 @@ import { createCalibration } from './calibrate.js';
 import { createTestPage } from './testpage.js';
 import { createCriteriaPage } from './criteria.js';
 import { createLayoutPage } from './layout.js';
+import { OUR_POSE, OUR_ZONE, OUR_HIDE, OUR_FLIP, ourPinTargets, buildOurDecor } from './ourbuild.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -44,7 +45,7 @@ if (saved.code !== undefined && saved.v !== SAVE_V) {
 for (const [id, pos] of Object.entries(saved.pos || {})) { const p = parts.get(id); if (p && !p.def.fixed) { p.group.position.x = pos[0]; p.group.position.z = pos[1]; p.group.rotation.y = pos[2] || 0; } }
 // every part remembers its bench spot separately, so "Assembled" can move it away and bring it back
 for (const p of parts.values()) p.bench = { x: p.group.position.x, z: p.group.position.z, ry: p.group.rotation.y };
-let layout = saved.layout === 'assembled' ? 'assembled' : 'bench';
+let layout = ['assembled', 'ours'].includes(saved.layout) ? saved.layout : 'bench';
 // ---------- build options (LED type, tank level sensor) ----------
 // The build is fixed (5 RGB LEDs + PCA9685 servo shield + HC-SR04). A project saved with another build is moved onto it:
 // wires to parts that are no longer in the build are dropped below, and "Wire everything" adds the missing ones.
@@ -70,17 +71,19 @@ function save() {
 }
 
 // ---------- Bench layout / Assembled ----------
-const mounted = p => layout === 'assembled'; // in Assembled everything is installed (sensors in the house, the rest in the box)
+const mounted = p => layout !== 'bench'; // in Assembled / Our build everything is installed (sensors in the house, the rest in the box)
 function poseFor(p, mode) {
-  if (mode === 'assembled' && p.def.assembled) { const a = p.def.assembled; return { pos: new THREE.Vector3(...a.pos), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(...a.rot)) }; }
+  if (mode === 'ours' && OUR_POSE[p.id]) { const a = OUR_POSE[p.id]; return { pos: new THREE.Vector3(...a.pos), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(...a.rot)) }; }
+  if (mode !== 'bench' && p.def.assembled) { const a = p.def.assembled; return { pos: new THREE.Vector3(...a.pos), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(...a.rot)) }; }
   return { pos: new THREE.Vector3(p.bench.x, (p.def.mount && p.def.mount.y) || 0, p.bench.z), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.bench.ry, 0)) };
 }
 let layoutAnim = null;
 function setLayout(mode, animate = true) {
   layout = mode;
   document.querySelectorAll('[data-layout]').forEach(b => { b.classList.toggle('on', b.dataset.layout === mode); b.setAttribute('aria-pressed', b.dataset.layout === mode); });
-  wires.router = benchRouter; if (encl) encl.group.visible = false; S.dio.setAssembled(false); if (ties) ties.visible = false; wires.refreshAll();
-  const items = [...parts.values()].filter(p => p.def.assembled).map(p => ({ p, from: { pos: p.group.position.clone(), quat: p.group.quaternion.clone() }, to: poseFor(p, mode) }));
+  wires.router = benchRouter; if (encl) encl.group.visible = false; S.dio.setAssembled(false); if (ties) ties.visible = false;
+  placeOurPins(false); wires.refreshAll();
+  const items = [...parts.values()].filter(p => !p.def.fixed && (p.def.assembled || OUR_POSE[p.id])).map(p => ({ p, from: { pos: p.group.position.clone(), quat: p.group.quaternion.clone() }, to: poseFor(p, mode) }));
   if (!animate) { items.forEach(({ p, to }) => { p.group.position.copy(to.pos); p.group.quaternion.copy(to.quat); p.group.updateMatrixWorld(true); }); finishLayout(); }
   else layoutAnim = { t: 0, items };
   save();
@@ -90,9 +93,68 @@ function finishLayout() {
   const ids = [...parts.values()].filter(p => isActive(p) && !p.def.fixed && (layout === 'bench' || zoneOf(p.id + '.') === 'box')).map(p => p.id);
   computeTrunk(ids);
   if (layout === 'assembled') { buildEnclosure(); wires.router = assembledRouter; }
+  else if (layout === 'ours') { placeOurPins(true); wires.router = oursRouter; }
   else wires.router = benchRouter;
-  S.dio.setAssembled(layout === 'assembled'); // drip shields + the flame sensor's shelf
-  buildTies(); wires.refreshAll();
+  S.dio.setAssembled(layout !== 'bench'); // drip shields + the flame sensor's shelf
+  buildTies(); if (layout === 'ours') ties.visible = false; wires.refreshAll();
+}
+
+// ---------- Our build: the team's real box (two breadboards, ESP32 across the gap, LCD + LEDs on the lid) ----------
+// The connections never change: the rail strips and the ESP32 pins just get their real breadboard holes.
+let ours = null, ourTargets = null;
+const noRay = () => { };
+function placeOurPins(on) {
+  if (!ours) { ours = buildOurDecor(S.scene); ourTargets = ourPinTargets(); }
+  ours.group.visible = on;
+  for (const p of parts.values()) p.group.updateMatrixWorld(true);
+  for (const [id, pin] of pinMap) {
+    const a = pin.anchor;
+    if (!a.userData.home) a.userData.home = a.position.clone();
+    a.position.copy(a.userData.home);
+    if (a.userData.homeRx === undefined) a.userData.homeRx = a.rotation.x;
+    a.rotation.x = a.userData.homeRx;
+    const t = on && ourTargets[id];
+    if (t) a.position.copy(a.parent.worldToLocal(t.pos.clone()));
+    // parts under the lid: the pin points down, so the jumper plugs in from inside the box
+    if (on && OUR_FLIP.includes(pin.part)) { a.rotation.x = Math.PI; a.position.y = 0.6; }
+  }
+  // the LCD lies flat in the lid (no tilt, no desk stand)
+  const lcd = parts.get('lcd');
+  lcd.inner.rotation.x = on ? 0 : lcd.def.tilt || 0; lcd.inner.position.y = on ? 0 : lcd.def.tilt ? 14 : 0;
+  for (const m of lcd.group.children) if (m.isMesh) m.visible = !on;
+  // the simplified rail board is replaced by the two breadboards: hide it (and don't let it catch clicks)
+  for (const hid of OUR_HIDE) parts.get(hid).group.traverse(m => { if (m.isMesh && !m.userData.pin) { m.visible = !on; m.raycast = on ? noRay : THREE.Mesh.prototype.raycast; } });
+  for (const p of parts.values()) p.group.updateMatrixWorld(true);
+}
+// Tidy right-angle runs: up out of the hole, across at one height, down into the other hole.
+// Breadboard jumpers stay low; wires to the relay, battery or shield clear them; lid wires clear the box wall.
+function oursRouter(w, a, b, seed) {
+  const za = zoneOf(w.a), zb = zoneOf(w.b), off = ((seed % 5) - 2) * 1.3;
+  const remote = z => z !== 'box' && z !== 'lid';
+  if (remote(za) || remote(zb)) {
+    if (remote(za) && remote(zb)) return null;
+    const first = remote(za), boxE = first ? b : a, remE = first ? a : b, zone = first ? za : zb;
+    const o = V3(((seed % 5) - 2) * 1.2, ((Math.floor(seed / 5) % 3) - 1) * 1.2, ((seed % 3) - 1) * 0.8);
+    const b1 = lift(boxE, 4), Y = 30 + (seed % 6) * 1.3, G = ours.gland, zb2 = ours.minZ + 10 + (seed % 4) * 1.5;
+    const pts = [boxE.start.clone(), b1, V3(b1.x, Y, b1.z), V3(b1.x, Y, zb2), V3(G.x + o.x, Y, zb2),
+      ...harnessPath(zone, ours).map(p => p.clone().add(o)), lift(remE, 10), remE.start.clone()];
+    return first ? pts.reverse() : pts;
+  }
+  const pa = w.a.split('.')[0], pb = w.b.split('.')[0];
+  const lid = za === 'lid' || zb === 'lid', tall = [pa, pb].some(x => ['relay', 'psu', 'pcas'].includes(x));
+  if (lid) {
+    // up from the box pin, across just under the lid, then up into the pin that hangs from the lid
+    const first = za === 'lid', L = first ? a : b, O = first ? b : a, o1 = lift(O, 3);
+    const Hl = Math.max(o1.y + 2, L.start.y - 3 - (seed % 5) * 1.3), xo = L.start.x + off * 0.6;
+    const pts = [O.start, o1, V3(o1.x, Hl, o1.z), V3(xo, Hl, o1.z), V3(xo, Hl, L.start.z), V3(L.start.x, Hl, L.start.z), L.start];
+    return first ? pts.reverse() : pts;
+  }
+  const a1 = lift(a, 3), b1 = lift(b, 3);
+  const H = Math.max(lid ? 50 : tall ? 27 : 17, a1.y + 3, b1.y + 3) + (seed % 5) * 1.2;
+  if (Math.abs(a1.x - b1.x) < 0.5 || Math.abs(a1.z - b1.z) < 0.5) return [a.start, a1, V3(a1.x, H, a1.z), V3(b1.x, H, b1.z), b1, b.start];
+  // lid wires: across (x) inside the box first, then straight out over the front wall
+  if (lid) return [a.start, a1, V3(a1.x, H, a1.z), V3(b1.x + off, H, a1.z), V3(b1.x + off, H, b1.z), b1, b.start];
+  return [a.start, a1, V3(a1.x, H, a1.z), V3(a1.x, H, b1.z), V3(b1.x, H, b1.z), b1, b.start];
 }
 
 // ---------- tidy wire routing ----------
@@ -125,7 +187,7 @@ function benchRouter(w, a, b, seed) { return a.start.distanceTo(b.start) < 40 ? 
 
 // ---------- control box + cable harnesses (Assembled layout) ----------
 const ZONE = { dht: 'house', mq2: 'house', flame: 'flame', us: 'tank', probe: 'tank', pumpS: 'pumpS', pumpR: 'pumpR' };
-const zoneOf = pin => ZONE[pin.split('.')[0]] || 'box';
+const zoneOf = pin => { const id = pin.split('.')[0]; return (layout === 'ours' && OUR_ZONE[id]) || ZONE[id] || 'box'; };
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 let encl = null;
 function buildEnclosure() {
@@ -162,8 +224,8 @@ function buildEnclosure() {
   S.scene.add(g);
 }
 // shared route of each harness, from the box's back grommet to where it reaches its sensors
-function harnessPath(zone) {
-  const G = encl.gland, up = V3(G.x, G.y + 6, G.z - 6), down = V3(G.x, 3, encl.minZ - 12);
+function harnessPath(zone, E = encl) {
+  const G = E.gland, up = V3(G.x, G.y + 6, G.z - 6), down = V3(G.x, 3, E.minZ - 12);
   if (zone === 'house') return [G, up, down, V3(12, 9.5, -185), V3(12, 9.5, -338), V3(24, 24, -340), V3(36, 24, -342), V3(40, 26, -356)];
   if (zone === 'flame') return [G, up, down, V3(12, 9.5, -185), V3(12, 9.5, -276), V3(-32, 9.5, -276), V3(-32, 30, -298)]; // outside the house, round the shelf's outer end to the sensor by the window
   if (zone === 'tank') return [G, up, down, V3(-24, 9.5, -185), V3(-24, 9.5, -248), V3(-32, 60, -258)];
@@ -370,7 +432,7 @@ const testPage = createTestPage({ page: $('testPage'), getOptions: () => options
     editor.value = buildSketch(options);              // so switching the build doesn't ask about edited code
     editor.value = code; save(); showPage('bench'); run();
   } });
-const layoutPage = createLayoutPage({ page: $('layoutPage') });
+const layoutPage = createLayoutPage({ page: $('layoutPage'), label: id => hw.label[id] || id, showWire: (a, b) => showOurWire(a, b) });
 let critPage = null; // created once window.__fg exists (it drives the simulator)
 function showPage(name) {
   const shopOn = name === 'shop', calOn = name === 'cal', testOn = name === 'test', critOn = name === 'crit', layOn = name === 'layout';
@@ -565,6 +627,15 @@ function traceNet(pin) {
   tracebar.style.display = 'flex';
   tracebar.querySelectorAll('[data-follow]').forEach(b => b.onclick = () => { const part = b.dataset.follow, g = b.dataset.g; clearTrace(); selbar.style.display = 'none'; tip.style.display = 'none'; insp.open(part, g); });
   $('trClose').onclick = clearTrace;
+}
+// "Our layout" checklist → the 3D Our build layout, with one wire highlighted
+function showOurWire(a, b) {
+  showPage('bench');
+  if (layout !== 'ours' && !layoutAnim) { insp.close(false); clearTrace(); setLayout('ours'); }
+  S.goto('ours');
+  const w = a && hw.wires.find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+  if (w) setTimeout(() => traceWire(w.id), layoutAnim ? 1600 : 0);
+  else if (a) notice('That wire is not on your bench yet: press Wire everything in the Build guide.');
 }
 function clearTrace() { tracedPin = null; tracedWire = null; tracePins = null; wires.trace(null); tracebar.style.display = 'none'; }
 // Spotlight ONE wire: everything else fades out; its two pins pulse.
@@ -952,8 +1023,8 @@ document.querySelectorAll('[data-layout]').forEach(b => b.onclick = () => {
   if (b.dataset.layout === layout || layoutAnim) return;
   insp.close(false); clearTrace();
   setLayout(b.dataset.layout);
-  S.goto(b.dataset.layout === 'assembled' ? 'house' : 'bench');
-  notice(b.dataset.layout === 'assembled' ? 'Assembled: DHT22 and MQ-2 sit under drip shields on the back wall, the flame sensor looks in through a window from outside, so the sprinkler can’t wet them. Wires stay connected.' : 'Bench layout: everything laid out flat for wiring. Drag boards to rearrange.');
+  S.goto(b.dataset.layout === 'assembled' ? 'house' : b.dataset.layout === 'ours' ? 'ours' : 'bench');
+  notice(b.dataset.layout === 'ours' ? 'Our build: your real box. Two breadboards with the ESP32 across the gap (it is too wide for one), relay and battery on the left, servo shield in front, LCD and RGB LEDs on the open lid, sensors and buzzer in the house. Same pins, same wires.' : b.dataset.layout === 'assembled' ? 'Assembled: DHT22 and MQ-2 sit under drip shields on the back wall, the flame sensor looks in through a window from outside, so the sprinkler can’t wet them. Wires stay connected.' : 'Bench layout: everything laid out flat for wiring. Drag boards to rearrange.');
 });
 setLayout(layout, false);
 
@@ -973,7 +1044,7 @@ function resetAll() {
   for (const st of G()) for (const [a, b, c] of st.wires) if (hw.net.of.get(a) !== hw.net.of.get(b)) { addWire(a, b, c, true); hw.rebuild(); }
   setLayout(layout, false); // re-applies the current layout (sensors in the house when assembled) and re-routes every wire
   changed();
-  S.goto(layout === 'assembled' ? 'house' : 'bench');
+  S.goto(layout === 'assembled' ? 'house' : layout === 'ours' ? 'ours' : 'bench');
   notice('Reset: every board is back in its default spot with the default wiring. Your code was not changed.');
 }
 $('resetAll').onclick = () => { if (confirm('Reset every board and wire to the default layout?\n\nThis replaces your current wiring and board positions (in both Bench layout and Assembled). Your code is kept.')) resetAll(); };
