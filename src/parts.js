@@ -1,6 +1,7 @@
 // Every component of the Fire Guard project: pins, shopping info and a 3D model built from primitives.
 import * as THREE from 'three';
 import { quality } from './quality.js';
+import { collectRefs, mergeStatic } from './merge.js';
 import { TOP, PCB_Y, HDR_TIP, mat, box, cyl, pcb, decal, txt, canvasTex, GOLD, METAL, BLACK, shadow, softSprite, tag } from './helpers.js';
 
 // ---------- ESP32 pin facts ----------
@@ -554,6 +555,8 @@ export const EXTRA_BUY = [
 ];
 
 // ---------- instantiate ----------
+// localStorage 'fireguard-nomerge' = '1' turns welding off (to compare, or if a part ever looks wrong)
+let NO_MERGE = false; try { NO_MERGE = localStorage.getItem('fireguard-nomerge') === '1'; } catch { }
 export function createPart(def) {
   const group = new THREE.Group(); group.name = def.id;
   const inner = new THREE.Group(); group.add(inner);
@@ -565,6 +568,7 @@ export function createPart(def) {
   inner.traverse(o => { if (o.isMesh) { o.userData.part = def.id; p.bodies.push(o); } });
   group.traverse(o => { if (o.isMesh && !o.userData.part) { o.userData.part = def.id; p.bodies.push(o); } });
   const hitGeo = new THREE.SphereGeometry(2.1, 12, 8);
+  const before = new Set(); inner.traverse(o => before.add(o));
   for (const pd of def.pins) {
     let tipY;
     if (pd.kind === 'screw') tipY = TOP + 9.8;
@@ -587,5 +591,13 @@ export function createPart(def) {
     hit.userData.pin = id;
     p.pins.set(id, { id, part: def.id, label: pd.label, kind: pd.kind, role: pd.role, anchor, hit, def: pd });
   }
+  // weld static meshes that share a material (same picture, far fewer draw calls). The part's own body meshes and
+  // its header pins are welded separately, so picking and the board footprint stay exactly as they were.
+  if (NO_MERGE) return p;
+  const { keep, keepMats } = collectRefs(p.refs);
+  const body = mergeStatic(inner, new Set(p.bodies), keep, keepMats);
+  p.bodies = p.bodies.filter(m => !body.removed.has(m)).concat(body.added);
+  const headers = new Set(); inner.traverse(o => { if (o.isMesh && !before.has(o) && !o.userData.pin) headers.add(o); });
+  mergeStatic(inner, headers, keep, keepMats);
   return p;
 }

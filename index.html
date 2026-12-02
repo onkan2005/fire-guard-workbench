@@ -16,12 +16,12 @@
     <div><b>Fire Guard Workbench</b><small>ESP32 · assemble, wire, code and simulate in 3D</small></div>
   </div>
   <nav class="pagesw" role="tablist" aria-label="Page">
-    <button class="on" data-page="bench" role="tab" aria-selected="true">3D workbench</button>
-    <button data-page="layout" role="tab" aria-selected="false">Our layout</button>
-    <button data-page="shop" role="tab" aria-selected="false">Shopping &amp; photos</button>
-    <button data-page="cal" role="tab" aria-selected="false">Calibration</button>
-    <button data-page="test" role="tab" aria-selected="false">Tests</button>
-    <button data-page="crit" role="tab" aria-selected="false">Criteria</button>
+    <button class="on" data-page="bench" role="tab" aria-selected="true" data-desc="Wire, code and simulate in 3D">3D workbench</button>
+    <button data-page="layout" role="tab" aria-selected="false" data-desc="Our real control box, wire by wire">Our layout</button>
+    <button data-page="shop" role="tab" aria-selected="false" data-desc="What to buy, prices and part photos">Shopping &amp; photos</button>
+    <button data-page="cal" role="tab" aria-selected="false" data-desc="Set up the sensors on the real build">Calibration</button>
+    <button data-page="test" role="tab" aria-selected="false" data-desc="Dry tests before adding water">Tests</button>
+    <button data-page="crit" role="tab" aria-selected="false" data-desc="Workshop criteria checklist">Criteria</button>
   </nav>
   <div class="tools">
   <div class="layoutsw" role="group" aria-label="Layout">
@@ -64,7 +64,9 @@
     <div id="view"></div>
     <button class="ptoggle l" id="toggleLeft" title="Hide the build guide panel ( [ )" aria-label="Hide the left panel">‹</button>
     <button class="ptoggle r" id="toggleRight" title="Hide the code panel ( ] )" aria-label="Hide the right panel">›</button>
-    <button class="mfab" id="mRun" aria-label="Upload and run the sketch">▶</button>
+    <button class="mfab" id="mRun" aria-label="Upload and run the sketch">▶ Run</button>
+    <span class="pill mstatus" id="mStatus" aria-hidden="true">Stopped</span>
+    <div class="mhint" id="mhint" hidden><span><b>How to use:</b> tap a pin, then another pin, to add a wire. Tap a board for its options. Drag to turn, pinch to zoom, two fingers to pan. Controls are in the bar below.</span><button id="mhintX" aria-label="Hide the tips">✕</button></div>
     <div class="hint" id="hint">Click a pin, then another pin, to connect a jumper. Drag a board to move it, double-click it to inspect. Right-drag pans, scroll zooms. Touchpad: two-finger swipe pans, <kbd>Shift</kbd>+swipe turns, pinch zooms. <kbd>Del</kbd> removes the selected wire, <kbd>Esc</kbd> cancels.</div>
     <div id="tip" class="tip" role="status"></div>
     <div id="selbar" class="selbar"></div>

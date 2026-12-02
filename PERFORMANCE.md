@@ -23,6 +23,22 @@ but it still gets render-on-demand, hidden-page pausing and the draw-call saving
 
 Self-tests after the change: **284 pass, 0 fail**.
 
+## Round 2: welded meshes (same picture, fewer draw calls)
+
+Each part's static meshes that share a material (header pins, standoffs, chips of one colour…) are welded into one
+mesh when the part is built (`src/merge.js`). Animated or toggled pieces (LEDs, LCD, diodes, PCBs, leads) stay separate.
+Same scene (all 60 wires connected), phone screen:
+
+| | Before welding | After |
+|---|---|---|
+| Meshes in the scene | 1747 | **865** |
+| Draw calls per frame | 658 | **293** (≈2.2× fewer) |
+| Triangles | 127 k | 129 k (same detail) |
+| CPU per drawn frame (Low / High) | 1.7 ms / — | **0.9 ms / 1.4 ms** |
+
+To compare yourself: `localStorage.setItem('fireguard-nomerge','1')`, reload, measure; then remove it and reload.
+Self-tests: **284 pass, 0 fail**.
+
 ## How to re-run it
 
 Open the workbench, set the browser to a phone size (or use a real phone with remote debugging), and paste in the console:
