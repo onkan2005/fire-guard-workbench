@@ -3,6 +3,7 @@
 // the house, the tanks and the lid (opened, seen from inside, like the photo) sit around it.
 // Every wire is visible: no cable covers. Wires run in straight lanes with right-angle turns.
 import { PARTS } from './parts.js';
+import { isTouchpad, px as wpx, zoomFactor } from './wheel.js';
 import { OUR_POSE, ourPinTargets, DIVIDERS, colX, hole } from './ourbuild.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -140,7 +141,7 @@ export function drawLayout2D(host, wires, describe, opts = {}) {
   const svg = el('svg', { viewBox: AREAS.all.join(' '), role: 'img', 'aria-label': 'Top-down wiring drawing of the real build', preserveAspectRatio: 'xMidYMid meet' }, view);
   const tip = document.createElement('div'); tip.className = 'lytip'; tip.hidden = true; view.appendChild(tip);
   const sheet = document.createElement('div'); sheet.className = 'lysheet'; sheet.hidden = true; view.appendChild(sheet);
-  const hint = document.createElement('div'); hint.className = 'lyhint'; hint.textContent = 'Drag to move · pinch or +/− to zoom · tap a wire for its ends'; view.appendChild(hint);
+  const hint = document.createElement('div'); hint.className = 'lyhint'; hint.textContent = 'Drag or two-finger swipe to move · pinch or +/− to zoom · tap a wire for its ends'; view.appendChild(hint);
   const P = pinMap(), routes = routeAll(wires, P);
   const gZ = el('g', {}, svg), gP = el('g', {}, svg), gW = el('g', {}, svg), gL = el('g', {}, svg);
 
@@ -312,7 +313,15 @@ export function drawLayout2D(host, wires, describe, opts = {}) {
     drag = null;
   };
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
-  svg.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }, { passive: false });
+  // ctrl / cmd + wheel and touchpad pinch zoom at the cursor; a touchpad two-finger swipe pans; a plain mouse wheel scrolls the page
+  svg.addEventListener('wheel', e => {
+    const pad = isTouchpad(e);
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomAt(zoomFactor(e, pad), e.clientX, e.clientY); }
+    else if (pad) { e.preventDefault(); cancelAnimationFrame(anim); const u = unit(); setVB([vb[0] + wpx(e, e.deltaX) * u, vb[1] + wpx(e, e.deltaY) * u, vb[2], vb[3]]); hint.classList.add('gone'); }
+  }, { passive: false });
+  let g0 = 1; // Safari pinch
+  svg.addEventListener('gesturestart', e => { e.preventDefault(); g0 = 1; });
+  svg.addEventListener('gesturechange', e => { e.preventDefault(); zoomAt(e.scale / g0, e.clientX, e.clientY); g0 = e.scale; });
   bar.querySelectorAll('[data-area]').forEach(b => b.onclick = () => flyTo(AREAS[b.dataset.area]));
   bar.querySelector('[data-z=in]').onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(1.5, r.left + r.width / 2, r.top + r.height / 2); };
   bar.querySelector('[data-z=out]').onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(1 / 1.5, r.left + r.width / 2, r.top + r.height / 2); };

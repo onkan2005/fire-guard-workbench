@@ -730,7 +730,7 @@ function overlapping(id) {
   return null;
 }
 let noticeT;
-function notice(text) { const h = $('hint'); h.textContent = text; h.style.borderColor = 'var(--warn)'; clearTimeout(noticeT); noticeT = setTimeout(() => { h.innerHTML = 'Click a pin, then another pin, to connect a jumper. Drag a board to move it, double-click it to inspect. Right-drag pans, scroll zooms. <kbd>Del</kbd> removes the selected wire, <kbd>Esc</kbd> cancels.'; h.style.borderColor = ''; }, 4500); }
+function notice(text) { const h = $('hint'); h.textContent = text; h.style.borderColor = 'var(--warn)'; clearTimeout(noticeT); noticeT = setTimeout(() => { h.innerHTML = 'Click a pin, then another pin, to connect a jumper. Drag a board to move it, double-click it to inspect. Right-drag pans, scroll zooms. Touchpad: two-finger swipe pans, <kbd>Shift</kbd>+swipe turns, pinch zooms. <kbd>Del</kbd> removes the selected wire, <kbd>Esc</kbd> cancels.'; h.style.borderColor = ''; }, 4500); }
 function rotatePart(id) { const p = parts.get(id); if (p.def.fixed || mounted(p)) return; p.group.rotation.y += Math.PI / 2; p.bench.ry = p.group.rotation.y; p.group.updateMatrixWorld(true); wires.refreshPart(id); save(); }
 
 function pinTip(id) {

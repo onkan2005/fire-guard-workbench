@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mat, box, cyl, shadow, canvasTex, txt, softSprite, tag, BLACK } from './helpers.js';
 import { TANK_HEIGHT_MM, TANK_FACE_MM, waterDepthMm } from './world.js';
 import { quality } from './quality.js';
+import { isTouchpad, px } from './wheel.js';
 
 export const VIEWS = {
   bench: { pos: [10, 340, 370], target: [20, 0, 50] },
@@ -81,6 +82,37 @@ export function createScene(host) {
   controls.addEventListener('start', () => { fly = null; });
   renderer.domElement.addEventListener('pointerdown', () => { fly = null; }, { capture: true });
   renderer.domElement.addEventListener('wheel', () => { fly = null; }, { capture: true, passive: true });
+  // Touchpad: two-finger swipe pans, Shift + swipe orbits, pinch zooms (pinch arrives as ctrl+wheel, which
+  // OrbitControls already zooms smoothly towards the cursor). A mouse wheel still zooms as before.
+  const sph = new THREE.Spherical(), off = new THREE.Vector3(), right = new THREE.Vector3(), upV = new THREE.Vector3();
+  renderer.domElement.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.metaKey || !isTouchpad(e)) return; // pinch / mouse wheel: OrbitControls zooms
+    e.preventDefault(); e.stopImmediatePropagation();
+    const dx = px(e, e.deltaX), dy = px(e, e.deltaY), h = Math.max(1, renderer.domElement.clientHeight);
+    off.copy(camera.position).sub(controls.target);
+    if (e.shiftKey || e.altKey) {
+      // Shift turns vertical scrolling into deltaX on some systems, so use both axes for turning around
+      sph.setFromVector3(off);
+      sph.theta += (e.shiftKey && !dx ? dy : dx) * 2 * Math.PI / h * 0.5;
+      if (!(e.shiftKey && !dx)) sph.phi = Math.min(controls.maxPolarAngle, Math.max(0.05, sph.phi + dy * 2 * Math.PI / h * 0.5));
+      off.setFromSpherical(sph); camera.position.copy(controls.target).add(off);
+    } else {
+      const k = 2 * off.length() * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / h; // world mm per screen pixel at the target
+      right.setFromMatrixColumn(camera.matrix, 0); upV.setFromMatrixColumn(camera.matrix, 1);
+      off.copy(right).multiplyScalar(dx * k).addScaledVector(upV, -dy * k);
+      camera.position.add(off); controls.target.add(off);
+    }
+    controls.update();
+  }, { capture: true, passive: false });
+  // Safari on a Mac sends pinches as gesture events: zoom with them too (and keep the page itself from zooming)
+  let g0 = 1;
+  renderer.domElement.addEventListener('gesturestart', e => { e.preventDefault(); g0 = 1; fly = null; });
+  renderer.domElement.addEventListener('gesturechange', e => {
+    e.preventDefault(); const f = e.scale / g0; g0 = e.scale;
+    off.copy(camera.position).sub(controls.target);
+    off.setLength(Math.min(controls.maxDistance, Math.max(controls.minDistance, off.length() / f)));
+    camera.position.copy(controls.target).add(off); controls.update();
+  });
   function goto(name) {
     const v = VIEWS[name]; if (!v) return;
     fly = { t: 0, p0: camera.position.clone(), t0: controls.target.clone(), p1: new THREE.Vector3(...v.pos), t1: new THREE.Vector3(...v.target) };
