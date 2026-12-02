@@ -104,9 +104,9 @@ const unsigned long FLAME_HOLD_MS = 1500;    // a real flame flickers: hold it t
 const unsigned long QUIET_MS      = 500;     // after a relay click the pump/relay noise needs this long to die down
 const int REFILL_START = 30;   // % tank: refill at or below this
 const int REFILL_STOP  = 95;   // % tank: refill ends here
-// Tank measured with a ruler: sensor tip (mesh face) 15.0 cm above the inside floor (measured 14.8-15.2), tank 13.3 cm tall, full = 11.5 cm of water.
-const float TANK_EMPTY_CM = 15.0; // sensor to the tank floor (tank empty)
-const float TANK_FULL_CM  = 3.5;  // sensor to the water when full: 15.0 - 11.5. Already calibrated, no need to type empty / full
+// Tank measured with a ruler: sensor tip (mesh face) 14.3 cm above the inside floor, tank 13.3 cm tall, full = 10.5 cm of water.
+const float TANK_EMPTY_CM = 14.3; // sensor to the tank floor (tank empty)
+const float TANK_FULL_CM  = 3.8;  // sensor to the water when full: 14.3 - 10.5. Already calibrated, no need to type empty / full
 const float AIR_TEMP_C    = 28.0; // room temperature, for the speed of sound (348 m/s at 28 C)
 
 // ---- pump sequence ----

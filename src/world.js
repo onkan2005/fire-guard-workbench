@@ -1,15 +1,15 @@
 // The physical world around the electronics: fire, heat, gas, water.
 export const AMB = 28;
 // Same numbers as the firmware's TANK_FULL_ML and PUMP_ML_PER_S: the tank is a Nature Spring 1 L bottle cut at 13.3 cm,
-// holding 0.52 L when full (11.5 cm of water); the sprinkler pump moves 25 mL/s.
+// holding about 0.52 L when full (10.5 cm of water); the sprinkler pump moves 25 mL/s.
 export const TANK_LITRES = 0.52;
 const FIRE_ML = 250;  // water that puts out the model fire
 export const PUMP_ML_PER_S = 25;
 const SPRAY_PCT_PER_S = PUMP_ML_PER_S / (TANK_LITRES * 1000) * 100;  // tank % the sprinkler takes per second
-// The real tank, measured (mm): it is TANK_HEIGHT_MM tall (13.3 cm) and "full" means 11.5 cm of water (TANK_FULL_MM deep).
-// The HC-SR04's face is TANK_FACE_MM above the tank floor: 1.7 cm above the rim and 3.5 cm above full water (min range 2 cm).
+// The real tank, measured (mm): it is TANK_HEIGHT_MM tall (13.3 cm) and "full" means 10.5 cm of water (TANK_FULL_MM deep).
+// The HC-SR04's face is TANK_FACE_MM above the tank floor: 1.0 cm above the rim and 3.8 cm above full water (min range 2 cm).
 // The firmware's TANK_EMPTY_CM / TANK_FULL_CM defaults are these same two distances, so no calibration is needed.
-export const TANK_HEIGHT_MM = 133, TANK_FULL_MM = 115, TANK_FACE_MM = 150;
+export const TANK_HEIGHT_MM = 133, TANK_FULL_MM = 105, TANK_FACE_MM = 143;
 // Speed of sound (m/s) at an air temperature in °C. The firmware uses the same formula at AIR_TEMP_C = 28.
 export const soundSpeed = c => 331.3 + 0.606 * c;
 // Siphon: the small pumps don't seal, so once a pump has filled its tube, water keeps flowing through it with the pump

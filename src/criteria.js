@@ -47,7 +47,7 @@ export const GROUPS = [
     ['I2', 'Refill pump, water level, fire class (off when no fire) and fume LEDs follow the conditions above', 'See R2, R3, S3, F1–F3: five RGB LEDs, one per module.', true],
   ]],
   ['Water level sensor', [
-    ['W1', 'Read and monitor the water volume in the tank: the current, real-time level', 'HC-SR04 15.0 cm above the floor: % of 11.5 cm and mL of 520 mL, every 0.25 s. The dry test uses it after typing "real".', true],
+    ['W1', 'Read and monitor the water volume in the tank: the current, real-time level', 'HC-SR04 14.3 cm above the floor: % of 10.5 cm and mL of 520 mL, middle of 5 quick readings every 0.25 s. The dry test uses it after typing "real".', true],
   ]],
   ['Temperature / humidity sensor', [
     ['T1', 'Real-time temperature readings of the structure and its environs', 'DHT22 every 2 s on the LCD and Serial Monitor.', true],
