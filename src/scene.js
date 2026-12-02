@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mat, box, cyl, shadow, canvasTex, txt, softSprite, tag, BLACK } from './helpers.js';
 import { TANK_HEIGHT_MM, TANK_FACE_MM, waterDepthMm } from './world.js';
+import { quality } from './quality.js';
 
 export const VIEWS = {
   bench: { pos: [10, 340, 370], target: [20, 0, 50] },
@@ -17,9 +18,9 @@ export const VIEWS = {
 };
 
 export function createScene(host) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const Q0 = quality.tier;
+  const renderer = new THREE.WebGLRenderer({ antialias: Q0.antialias, powerPreference: 'high-performance' });
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
   host.appendChild(renderer.domElement);
 
@@ -39,7 +40,7 @@ export function createScene(host) {
   scene.add(new THREE.HemisphereLight('#dfe9f5', '#3a3026', 0.35));
   const sun = new THREE.DirectionalLight('#fff4e6', 1.5);
   sun.position.set(260, 600, 320); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+  sun.shadow.mapSize.set(Q0.shadowMap, Q0.shadowMap); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
   Object.assign(sun.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 50, far: 1600 });
   scene.add(sun);
 
@@ -63,7 +64,17 @@ export function createScene(host) {
     const w = host.clientWidth, h = host.clientHeight;
     renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
   }
-  new ResizeObserver(resize).observe(host); resize();
+  new ResizeObserver(resize).observe(host);
+  // quality tier: pixel ratio + shadows can change live (the Quality menu); antialiasing needs a reload
+  function applyQuality(q) {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, q.maxDpr));
+    if (renderer.shadowMap.enabled !== q.shadows) {
+      renderer.shadowMap.enabled = q.shadows; sun.castShadow = q.shadows;
+      scene.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) m.needsUpdate = true; }); // shaders change with/without shadows
+    }
+    resize();
+  }
+  applyQuality(Q0);
 
   let fly = null;
   // the moment you grab the camera (any button) or scroll, any fly-to animation stops
@@ -89,7 +100,7 @@ export function createScene(host) {
     controls.update();
   }
   camera.position.set(...VIEWS.bench.pos); controls.target.set(...VIEWS.bench.target);
-  return { renderer, scene, camera, controls, dio, goto, focus, flyTo, tick, render: () => renderer.render(scene, camera) };
+  return { renderer, scene, camera, controls, dio, goto, focus, flyTo, tick, applyQuality, get flying() { return !!fly; }, render: () => renderer.render(scene, camera) };
 }
 
 // ---------------- diorama ----------------
@@ -243,7 +254,7 @@ function buildDiorama(scene) {
     tankWater.scale.y = Math.max(0.01, DEPTH(w.tank));
     if (o.ping) pingA = 0.45; pingA = Math.max(0, pingA - dt * 2.5);
     pingMat.opacity = pingA;
-    beams.forEach(b => { b.scale.y = Math.max(1, FACE - DEPTH(w.tank)); });
+    beams.forEach(b => { b.scale.y = Math.max(1, FACE - DEPTH(w.tank)); b.visible = pingA > 0; });
     // fire
     const fl = w.flameVisible, k = fl ? 0.25 + 0.85 * w.hp / 100 : 0;
     fire.visible = fl;
@@ -298,7 +309,10 @@ function buildDiorama(scene) {
       p.s.position.addScaledVector(p.v, dt); const sz = 8 + grow * p.l; p.s.scale.set(sz, sz, 1);
       p.s.material.opacity = op * Math.sin(Math.PI * p.l);
     }
-    spill.material.opacity = w.overflow > 0.2 ? 0.55 : 0;
+    spill.material.opacity = w.overflow > 0.2 ? 0.55 : 0; spill.visible = w.overflow > 0.2;
+    // true while something here moves, so the render loop knows it can't idle
+    return !!(fl || pingA > 0 || o.refPump || o.sprPump || w.spraying || w.siphoningS || w.siphoningR || w.overflow > 0.2 || dOn.includes(1) || smoke.some(p => p.on) || gas.some(p => p.on) ||
+      holeSpot.S.jet.pts.visible || holeSpot.S.air.pts.visible || holeSpot.R.jet.pts.visible || holeSpot.R.air.pts.visible);
   }
   return { group: g, update, tankAnchor: tankWall, houseAnchor: head, holeAt: { S: holeSpot.S.c, R: holeSpot.R.c }, setLevelOption: opt => { usGroup.visible = opt === 'ultrasonic'; }, setAssembled: on => { fixtures.visible = on; }, fixtures };
 }

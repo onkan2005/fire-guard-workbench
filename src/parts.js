@@ -1,5 +1,6 @@
 // Every component of the Fire Guard project: pins, shopping info and a 3D model built from primitives.
 import * as THREE from 'three';
+import { quality } from './quality.js';
 import { TOP, PCB_Y, HDR_TIP, mat, box, cyl, pcb, decal, txt, canvasTex, GOLD, METAL, BLACK, shadow, softSprite, tag } from './helpers.js';
 
 // ---------- ESP32 pin facts ----------
@@ -304,7 +305,7 @@ export const PARTS = [
       pcb(g, 98, 60, '#1f7a4d', c => { hdrLabels(c, p.def.pins, 2.4, 1.8); for (let i = 0; i < 16; i++) { c.fillStyle = '#c9a227'; c.beginPath(); c.arc(-36 + i * 2.54, -27.5, 0.6, 0, 7); c.fill(); } });
       box(g, 88, 7, 44, BLACK(), 3, TOP, 0);
       const cv = document.createElement('canvas'); cv.width = 760; cv.height = 200;
-      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = quality.tier.anisotropy;
       const scr = new THREE.Mesh(new THREE.PlaneGeometry(77, 26), new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.6, roughness: 0.3 }));
       scr.rotation.x = -Math.PI / 2; scr.position.set(3, TOP + 7.05, 0); g.add(scr);
       p.refs.lcdCanvas = cv; p.refs.lcdTex = tex; p.refs.lcdMat = scr.material;
