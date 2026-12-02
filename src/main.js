@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createScene } from './scene.js';
 import { quality } from './quality.js';
+import { createAssistant } from './assistant.js';
 import { PARTS, createPart, espPinInfo, EXTRA_BUY, LED_GROUPS, LED_SPEC } from './parts.js';
 import { WireLayer } from './wires.js';
 import { createInspector, groupForPin } from './inspect.js';
@@ -636,10 +637,15 @@ function selWire(id) {
   wires.select(id);
   if (!id) { if (!selPart) selbar.style.display = 'none'; return; }
   selPart = null; const w = hw.wires.find(x => x.id === id);
-  selbar.innerHTML = `<span>Wire: ${esc(pinName(w.a))} ↔ ${esc(pinName(w.b))}</span>` + ['#e5392f', '#f08a24', '#222428', '#2fbf5b', '#2b8fd6', '#f2c230', '#b06ee0', '#ffffff'].map(c => `<button class="sm" data-col="${c}" title="Color" style="width:22px;height:22px;padding:0;background:${c}"></button>`).join('') + '<button class="sm" id="delWire">Delete</button>';
+  selbar.innerHTML = `<span>Wire: ${esc(pinName(w.a))} ↔ ${esc(pinName(w.b))}</span>` + wireActions();
   selbar.style.display = 'flex';
-  $('delWire').onclick = () => removeWire(id);
-  selbar.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { wires.recolor(id, b.dataset.col); save(); });
+  bindWireActions(selbar, id);
+}
+const WIRE_COLS = ['#e5392f', '#f08a24', '#222428', '#2fbf5b', '#2b8fd6', '#f2c230', '#b06ee0', '#ffffff'];
+const wireActions = () => `<span class="wacts">${WIRE_COLS.map(c => `<button class="sm" data-col="${c}" title="Colour" aria-label="Colour ${c}" style="width:22px;height:22px;padding:0;background:${c}"></button>`).join('')}<button class="sm" data-del>Delete</button></span>`;
+function bindWireActions(el, id) {
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { clearTrace(); removeWire(id); });
+  el.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { wires.recolor(id, b.dataset.col); save(); });
 }
 
 // ---------- trace a connection end to end ----------
@@ -687,8 +693,11 @@ function traceWire(id) {
   tracebar.innerHTML = `<b>Wire</b><div class="path"><span>${esc(pinName(w.a))}</span><i>⟷</i><span>${esc(pinName(w.b))}</span></div>
     <span class="mu">now ${v == null ? 'floating' : v.toFixed(2) + ' V'}</span>
     ${n > 1 ? `<button class="sm" id="trNet" title="Also highlight every other wire on this same connection">Show whole connection (${n} wires)</button>` : ''}
+    ${wires.selected === id ? wireActions() : ''}
     <button class="sm" id="trClose" title="Show all wires again (Esc)">✕</button>`;
   tracebar.style.display = 'flex';
+  // the selected wire's colour + Delete live in this one bar, instead of a second bar saying the same thing
+  if (wires.selected === id) { selbar.style.display = 'none'; bindWireActions(tracebar, id); }
   if ($('trNet')) $('trNet').onclick = () => traceNet(w.a);
   $('trClose').onclick = () => { clearTrace(); selWire(null); };
 }
@@ -970,7 +979,7 @@ const fitSmall = () => {
 narrow.addEventListener('change', fitSmall); phone.addEventListener('change', fitSmall); fitSmall();
 // ---------- phones: bottom navigation + slide-up sheets (Guide, Simulate, Code, View) and a Run button ----------
 {
-  const SHEETS = { guide: '.panel.left', sim: '#hud', code: '.panel.right', view: 'header.top .tools' };
+  const SHEETS = { guide: '.panel.left', sim: '#hud', code: '.panel.right', view: 'header.top .tools', ask: '#askPanel' };
   const setSheet = name => {
     const cur = document.body.dataset.sheet || '', next = name === cur ? '' : name;
     document.body.dataset.sheet = next;
@@ -978,7 +987,9 @@ narrow.addEventListener('change', fitSmall); phone.addEventListener('change', fi
     document.querySelectorAll('#mnav [data-sheet]').forEach(b => { b.classList.toggle('on', b.dataset.sheet === next); b.setAttribute('aria-pressed', b.dataset.sheet === next); });
   };
   document.querySelectorAll('#mnav [data-sheet]').forEach(b => b.onclick = () => setSheet(b.dataset.sheet));
+  window.__setSheet = setSheet;
   for (const [k, sel] of Object.entries(SHEETS)) {
+    if (k === 'ask') continue; // has its own close button
     const x = document.createElement('button'); x.className = 'mclose'; x.setAttribute('aria-label', 'Close'); x.textContent = '✕'; x.onclick = () => setSheet(k);
     document.querySelector(sel).appendChild(x);
   }
@@ -1007,6 +1018,65 @@ narrow.addEventListener('change', fitSmall); phone.addEventListener('change', fi
 }
 $('hudToggle').onclick = () => { const c = $('hud').classList.toggle('closed'); $('hudToggle').setAttribute('aria-expanded', !c); $('hudToggle').textContent = c ? 'Controls ▸' : 'Controls ▾'; };
 renderLedPanel();
+
+// ---------- Ask panel + wiring demos ----------
+// A demo walks through the wires of one guide step: the camera flies to each connection, the wire is spotlighted
+// and its two pins pulse, with a caption. Missing wires are added as it goes (and can be undone at the end).
+const askEl = $('askPanel'), demobar = $('demobar');
+function setAsk(open) {
+  if (narrow.matches) { window.__setSheet(open ? 'ask' : ''); askEl.hidden = false; }
+  else askEl.hidden = !open;
+  $('askFab').setAttribute('aria-expanded', open);
+  if (open) setTimeout(() => askEl.querySelector('input').focus({ preventScroll: true }), 50);
+}
+$('askFab').onclick = () => setAsk(askEl.hidden || (narrow.matches && document.body.dataset.sheet !== 'ask'));
+$('askClose').onclick = () => setAsk(false);
+narrow.addEventListener('change', () => { askEl.hidden = !narrow.matches; });
+askEl.hidden = !narrow.matches;
+let demo = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function stopDemo() { if (demo) demo.stop = true; demo = null; demobar.hidden = true; clearTrace(); selWire(null); }
+async function playDemo(step) {
+  stopDemo();
+  showPage('bench'); insp.close(false); selPart = null; selbar.style.display = 'none'; pending = null; wires.showBand(null);
+  if (narrow.matches) window.__setSheet(''); else askEl.hidden = true;
+  const me = demo = { stop: false, added: [] }, list = step.wires.filter(([a, b]) => pinMap.has(a) && pinMap.has(b));
+  const bar = (html, btns = '', prog = 0) => { demobar.innerHTML = `<div class="dtxt">${html}</div><div class="dbtns">${btns}<button class="sm" data-d="stop">${me.done ? 'Close' : '■ Stop'}</button></div><i class="dprog" style="width:${Math.round(prog * 100)}%"></i>`; demobar.hidden = false; };
+  demobar.onclick = e => {
+    const k = e.target.closest('[data-d]')?.dataset.d; if (!k) return;
+    if (k === 'stop') stopDemo();
+    if (k === 'replay') playDemo(step);
+    if (k === 'undo') { for (const id of me.added) if (hw.wires.some(w => w.id === id)) { hw.wires = hw.wires.filter(w => w.id !== id); wires.remove(id); } changed(); stopDemo(); notice('The wires the demo added were removed.'); }
+  };
+  const A = new THREE.Vector3(), B = new THREE.Vector3();
+  bar(`<b>${esc(step.title || 'Demo')}</b> <span class="mu">· ${list.length} connection${list.length === 1 ? '' : 's'}</span>`);
+  await sleep(700);
+  for (let i = 0; i < list.length && !me.stop; i++) {
+    const [a, b, c] = list[i];
+    let w = hw.wires.find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a)) || hw.wires.find(x => (x.a === a && same(x.b, b)) || (x.b === a && same(x.a, b)) || (x.a === b && same(x.b, a)) || (x.b === b && same(x.a, a)));
+    let note = '';
+    if (!w && !same(a, b)) { addWire(a, b, c, true); hw.rebuild(); w = hw.wires.find(x => x.a === a && x.b === b); if (w) { me.added.push(w.id); note = ' <span class="dnew">added</span>'; } }
+    // camera: look at the middle of the two pins from the current direction, far enough to see both
+    pinMap.get(a).anchor.getWorldPosition(A); pinMap.get(b).anchor.getWorldPosition(B);
+    const mid = A.clone().add(B).multiplyScalar(0.5), span = A.distanceTo(B);
+    const dir = S.camera.position.clone().sub(S.controls.target).normalize();
+    S.flyTo(mid.clone().add(dir.multiplyScalar(Math.min(760, Math.max(140, span * 1.6 / Math.min(1, S.camera.aspect))))), mid); // portrait screens need more distance to fit both ends
+    if (w) traceWire(w.id); else { clearTrace(); flash([a, b]); }
+    bar(`<span class="dstep">${i + 1}/${list.length}</span> <i class="wdot" style="background:${c || '#9aa3ab'}"></i><b>${esc(pinName(a))}</b> → <b>${esc(pinName(b))}</b>${note}`, '', (i + 1) / list.length);
+    await sleep(2400);
+  }
+  if (me.stop) return;
+  if (me.added.length) changed();
+  me.done = true; clearTrace();
+  bar(`<b>Done:</b> ${esc(step.title || '')}${me.added.length ? ` <span class="mu">· ${me.added.length} wire${me.added.length === 1 ? '' : 's'} added to your bench</span>` : ''}`,
+    `<button class="sm" data-d="replay">↻ Replay</button>${me.added.length ? '<button class="sm" data-d="undo">Undo added wires</button>' : ''}`);
+}
+const assistant = createAssistant({
+  parts: () => [...parts.values()].filter(isActive).map(p => ({ id: p.id, name: p.def.name, short: p.def.short, info: p.def.info })),
+  steps: G, pinName, play: playDemo,
+  showPart: id => { setAsk(false); showPage('bench'); selectPart(id, true); },
+  showPage: name => { setAsk(false); showPage(name); },
+});
 
 // ---------- data log (before / during / after the fire) ----------
 const LOG = [];
@@ -1084,7 +1154,9 @@ let last = performance.now(), hudT = 0;
 // Render on demand: the simulation runs every frame, but the 3D view is only redrawn while something moves
 // (camera, input, fire, pumps, particles, animations) or the scene's state changed, plus a slow heartbeat.
 // Nothing is drawn while another page (Calibration, Tests, ...) covers the 3D view. Low quality also caps the frame rate.
-const appEl = document.querySelector('main.app');
+const appEl = document.querySelector('main.app'), stageEl = document.querySelector('.stage');
+// keep the trace bar just above the simulation controls, however tall they are
+new ResizeObserver(() => document.documentElement.style.setProperty('--hudh', $('hud').offsetHeight + 'px')).observe($('hud'));
 let lastWork = 0, lastRender = 0, wakeUntil = 0, sceneSig = '';
 function wake(sec = 1.5) { wakeUntil = Math.max(wakeUntil, performance.now() + sec * 1000); }
 for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'touchmove', 'keydown']) addEventListener(ev, () => wake(), { passive: true, capture: true });
@@ -1114,7 +1186,10 @@ function frame(now) {
       sceneSig = sig; lastRender = now; S.render();
     }
   }
-  if ((hudT -= dt) <= 0) { hudT = Q.hudEvery; setStatus(); if (show3d) { hud(o); insp.update(); } if (logChartDirty && $('tab-log').classList.contains('on')) drawLogChart(); }
+  if ((hudT -= dt) <= 0) { hudT = Q.hudEvery; setStatus();
+    // the help text steps aside while a part / wire bar or a trace is showing, so they never overlap
+    stageEl.classList.toggle('busy', selbar.style.display === 'flex' || tracebar.style.display === 'flex' || !!pending || !demobar.hidden || !askEl.hidden && !narrow.matches);
+    stageEl.classList.toggle('demoing', !demobar.hidden); if (show3d) { hud(o); insp.update(); } if (logChartDirty && $('tab-log').classList.contains('on')) drawLogChart(); }
 }
 renderGuide(); renderChecks();
 document.querySelectorAll('[data-layout]').forEach(b => b.onclick = () => {
@@ -1151,7 +1226,7 @@ requestAnimationFrame(frame);
 // handy for debugging in the console: __fg.simulate(5000) runs 5 s of virtual time without rendering
 window.__fg = {
   hw, world, rt, parts, run, S, wires, insp, editor, oldSketch: saved.oldCode, overlapping, addWire, removeWire, changed,
-  setLayout, finishLayout, resetAll, traceWire, traceNet, clearTrace, LOG, save,
+  setLayout, finishLayout, resetAll, assistant, playDemo, stopDemo, traceWire, traceNet, clearTrace, LOG, save,
   get layout() { return layout; }, get layoutBusy() { return !!layoutAnim; }, get encl() { return encl; },
   stepLayout: dt => stepLayout(dt), // lets tests finish the layout animation without waiting for frames
   set testDriving(v) { testDriving = v; },

@@ -72,6 +72,13 @@
     <div id="selbar" class="selbar"></div>
     <aside class="inspector" id="inspector" hidden aria-label="Part inspector"></aside>
     <div class="tracebar" id="tracebar" role="status"></div>
+    <div class="demobar" id="demobar" role="status" hidden></div>
+    <button class="askfab" id="askFab" aria-controls="askPanel" aria-expanded="false" title="Ask about the build, a part, a pin or the app">? Ask</button>
+    <aside class="askpanel" id="askPanel" hidden aria-label="Ask about the project">
+      <div class="askhead"><b>Ask about the build</b><span class="mu small">answers from this project’s parts and wiring · works offline</span><button class="sm" id="askClose" aria-label="Close">✕</button></div>
+      <div class="asklog" aria-live="polite"></div>
+      <form class="askform"><input type="text" placeholder="e.g. How do I connect the battery?" aria-label="Your question" autocomplete="off"><button class="primary" type="submit">Ask</button></form>
+    </aside>
     <div class="ledpanel" id="ledpanel">
       <button class="lp-h" id="lpToggle" aria-expanded="true"><b>LED indicators</b><span class="mu">what the LED panel shows · driven by your code</span></button>
       <ul id="leds"></ul>
@@ -112,7 +119,7 @@
     <section class="tab" id="tab-checks"><p class="mu small">Live electrical rules check of your wiring. Errors would damage parts or stop the build from working.</p><ul id="checks" class="checks"></ul></section>
   </aside>
 </main>
-<nav class="mnav" id="mnav" aria-label="Workbench"><button data-sheet="guide" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z M8 9h8 M8 13h8 M8 17h5"/></svg><span>Guide</span></button><button data-sheet="sim" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 0 1.5.8 2.5 1.8 2.5 0-3-.8-5 .7-7.5z"/></svg><span>Simulate</span></button><button data-sheet="code" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5 M15 7l5 5-5 5"/></svg><span>Code</span></button><button data-sheet="view" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"/></svg><span>View</span></button></nav>
+<nav class="mnav" id="mnav" aria-label="Workbench"><button data-sheet="guide" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z M8 9h8 M8 13h8 M8 17h5"/></svg><span>Guide</span></button><button data-sheet="sim" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 0 1.5.8 2.5 1.8 2.5 0-3-.8-5 .7-7.5z"/></svg><span>Simulate</span></button><button data-sheet="code" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5 M15 7l5 5-5 5"/></svg><span>Code</span></button><button data-sheet="view" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"/></svg><span>View</span></button><button data-sheet="ask" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.4 M12 15h.01"/></svg><span>Ask</span></button></nav>
 <main class="shoppage lypage" id="layoutPage" hidden aria-label="Our layout"></main>
 <main class="shoppage" id="shopPage" hidden aria-label="Shopping and photos"></main>
 <main class="shoppage calpage" id="calPage" hidden aria-label="Calibration"></main>

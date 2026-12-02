@@ -562,3 +562,65 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
   .inspector{top:auto!important;bottom:72px;max-height:46%!important}
   .stage.inspecting .selbar{display:none!important}
 }
+/* overlays never stack on each other: the hint steps aside while a bar is up, the trace bar sits above the controls */
+.stage.busy .hint{display:none}
+.wacts{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}
+@media (min-width:701px){ .tracebar{bottom:calc(var(--hudh, 98px) + 20px)} .stage.inspecting .tracebar{bottom:10px} }
+@media (min-width:701px) and (max-width:1150px){ .stage:not(:has(.ledpanel.closed)) .tracebar{left:10px;transform:none;max-width:calc(100% - 290px)} }
+
+/* ---------- Ask panel + wiring demo bar ---------- */
+.askfab{position:absolute;right:12px;bottom:calc(var(--hudh, 98px) + 22px);z-index:5;border-radius:20px;padding:7px 14px;font-weight:700;background:#1b2530;border:1px solid var(--ln2,#33414d);color:#e6eef4;box-shadow:0 6px 18px #0008}
+.askfab[aria-expanded=true]{background:var(--brand-soft,#3a1d12);color:#ffb594}
+.askpanel{position:absolute;right:12px;top:10px;bottom:calc(var(--hudh, 98px) + 22px);width:min(380px,calc(100% - 24px));z-index:7;display:flex;flex-direction:column;background:#10161df5;border:1px solid var(--ln2,#33414d);border-radius:14px;box-shadow:0 18px 48px #000c;overflow:hidden}
+.askpanel[hidden]{display:none}
+.askhead{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:10px 12px;border-bottom:1px solid var(--ln)}
+.askhead b{flex:1}.askhead span{order:3;width:100%}
+.asklog{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.45}
+.askmsg{border-radius:12px;padding:8px 11px;max-width:100%}
+.askmsg.me{align-self:flex-end;background:#1f3a52;color:#e8f3fb;max-width:85%}
+.askmsg.bot{background:#161f28;border:1px solid var(--ln)}
+.askmsg p{margin:0 0 6px}.askmsg p:last-child{margin-bottom:0}.askmsg h4{margin:0 0 4px;font-size:14.5px}.askmsg h5{margin:8px 0 4px;font-size:13px}
+.conns{margin:4px 0;padding-left:20px}.conns li{margin:2px 0}
+.wdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid #0006}
+.askacts,.askchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.askchips button{font-weight:500;text-align:left}
+.askform{display:flex;gap:6px;padding:10px;border-top:1px solid var(--ln)}
+.askform input{flex:1;min-width:0;padding:9px 10px;border-radius:9px;border:1px solid var(--ln);background:#0c1117;color:var(--ink,#e6eef4);font-size:15px}
+.demobar{position:absolute;left:50%;transform:translateX(-50%);top:10px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:min(640px,calc(100% - 24px));background:#10161df5;border:1px solid rgba(255,138,80,.5);border-radius:12px;padding:8px 10px 8px 14px;font-size:14px;box-shadow:0 10px 30px #000a}
+.demobar[hidden]{display:none}
+.demobar .dtxt{flex:1 1 200px}.demobar .dbtns{display:flex;gap:6px;flex-wrap:wrap}
+.dstep{display:inline-block;min-width:38px;font-weight:700;color:#ffb594}
+.dnew{font-size:11px;font-weight:700;color:#7ee8a8;border:1px solid rgba(52,210,123,.4);border-radius:6px;padding:0 5px;margin-left:4px}
+.stage.demoing .ledpanel,.stage.demoing .hint{display:none}
+.stage.inspecting .askfab{display:none}
+@media (max-width:700px){
+  .askfab{display:none}
+  #askPanel{position:fixed!important;left:0;right:0;top:auto;bottom:var(--navh);width:auto;height:min(70svh,600px);z-index:35;display:flex!important;flex-direction:column;background:#10161d!important;border:1px solid var(--ln2)!important;border-bottom:0!important;border-radius:16px 16px 0 0;box-shadow:0 -12px 32px #000b;transform:translateY(calc(100% + var(--navh) + 10px));transition:transform .25s ease;padding-top:10px}
+  #askPanel.msheet-on{transform:none}
+  .askhead span{display:none}
+  .demobar{top:48px;left:8px;right:8px;transform:none;max-width:none;font-size:13px}
+  .stage.demoing .mstatus,.stage.demoing .mhint{display:none}
+}
+@media (min-width:701px){ .askpanel{bottom:10px;z-index:8} }
+.asklog{position:relative}
+.askmsg h4+.askacts{margin:2px 0 8px}
+.stage.demoing .tracebar{display:none!important} /* the demo bar already names the wire */
+@media (max-width:700px){ .tracebar{left:8px;right:8px;transform:none;max-width:none} }
+.demobar{overflow:hidden}
+.demobar .dprog{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,#ff7d48,#ffb594);transition:width .4s ease}
+@media (max-width:700px){
+  /* phones: the demo caption sits at the bottom, by the controls, instead of over the scene */
+  .demobar{top:auto;bottom:72px;left:8px;right:8px}
+  .stage.demoing .mfab{display:none}
+  .demobar{bottom:12px}
+}
+@media (min-width:701px){
+  /* part / wire bar: top-left, clear of the LED panel on the right (the hint steps aside while it shows) */
+  .selbar{left:10px;top:10px;transform:none;white-space:normal;flex-wrap:wrap;max-width:calc(100% - 290px)}
+  .stage:has(.ledpanel.closed) .selbar{max-width:calc(100% - 20px)}
+  /* while the Ask panel is open it owns the right side: no LED panel or Ask button underneath */
+  .stage:has(#askPanel:not([hidden])) :is(.ledpanel,.askfab){display:none}
+}
+@media (min-width:701px) and (min-height:760px){ .askpanel{bottom:calc(var(--hudh, 98px) + 20px)} }
+@media (max-width:700px){ body[data-sheet]:not([data-sheet=""]) .mfab{display:none} } /* no Run button peeking under an open sheet */
+@media (min-width:701px){ .stage:has(#askPanel:not([hidden])) .hint{display:none} }
