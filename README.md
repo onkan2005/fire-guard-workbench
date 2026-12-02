@@ -224,4 +224,8 @@ selected, "how do I calibrate the DHT22?") and can play a 3D wiring demo. It cos
 - Optional, faster: set a free `GROQ_API_KEY` (console.groq.com) or `GEMINI_API_KEY` (aistudio.google.com) in the
   Vercel project's Environment Variables. Neither needs a card; the key stays on the server.
 
+What it knows comes from the parts list, the build guide, the app's pages and **`docs/assistant-knowledge.md`**, a
+plain-text file with one section per component (wiring, gotchas, troubleshooting, the control box…). Edit that file to
+teach it more; the layout is explained at its top.
+
 Vercel Web Analytics is loaded on the deployed site only (turn it on under the project's Analytics tab; free on Hobby).
