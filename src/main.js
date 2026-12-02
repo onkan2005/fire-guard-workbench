@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createScene } from './scene.js';
+import { quality } from './quality.js';
 import { PARTS, createPart, espPinInfo, EXTRA_BUY, LED_GROUPS, LED_SPEC } from './parts.js';
 import { WireLayer } from './wires.js';
 import { createInspector, groupForPin } from './inspect.js';
@@ -342,8 +343,10 @@ function serialAdd(text, cls) {
   if (!cls) serialListeners.forEach(f => f(text));
   const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; serialEl.appendChild(d);
   while (serialEl.childNodes.length > 800) serialEl.firstChild.remove();
-  if ($('autoscroll').checked) serialEl.scrollTop = serialEl.scrollHeight;
+  // scroll once per frame, not once per line: reading scrollHeight forces a layout, which is slow on phones
+  if (!serialScrollQ && $('autoscroll').checked) { serialScrollQ = true; requestAnimationFrame(() => { serialScrollQ = false; serialEl.scrollTop = serialEl.scrollHeight; }); }
 }
+let serialScrollQ = false;
 const rt = new Runtime(hw, world, {
   serial: t => serialAdd(t),
   sys: (t, lvl) => serialAdd(t, lvl === 'warn' ? 'warn' : lvl === 'error' ? 'error' : 'sys'),
@@ -391,8 +394,9 @@ async function run() {
   setStatus();
 }
 function setStatus() {
-  const el = $('status'); el.className = 'pill ' + (rt.state === 'running' ? 'running' : rt.state === 'error' ? 'error' : '');
-  el.textContent = rt.state === 'running' ? 'Running ' + clock(rt.vt) : rt.state === 'error' ? 'Crashed' : 'Stopped';
+  const el = $('status'), cls = 'pill ' + (rt.state === 'running' ? 'running' : rt.state === 'error' ? 'error' : '');
+  const txt = rt.state === 'running' ? 'Running ' + clock(rt.vt) : rt.state === 'error' ? 'Crashed' : 'Stopped';
+  if (el.className !== cls) el.className = cls; if (el.textContent !== txt) el.textContent = txt; // untouched DOM = no style/layout work
 }
 const clock = ms => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 $('run').onclick = run;
@@ -414,6 +418,9 @@ async function serialSend(text) {
 }
 $('serialForm').onsubmit = e => { e.preventDefault(); serialSend($('serialIn').value); $('serialIn').value = ''; };
 let speed = 1; $('speed').onchange = e => { speed = +e.target.value; };
+// render quality (Auto / High / Low): Low is for old phones. Antialiasing only changes after a reload.
+$('quality').value = quality.choice;
+$('quality').onchange = e => { S.applyQuality(quality.set(e.target.value)); wake(); };
 
 // ---------- tabs / views ----------
 function tab(side, name) {
@@ -887,16 +894,17 @@ function visuals(o, dt, time) {
   lit(R('mq2').dled, o.mqLed); lit(R('flame').dled, o.flameLed);
   R('panel').leds.forEach(({ m, h }, i) => {
     const on = o.leds[i], k = o.ledDim[i] ? 0.35 : 1;
-    m.emissiveIntensity = on ? 1.1 * k : 0; m.opacity = on ? 0.95 : 0.6; h.material.opacity = on ? 0.85 * k : 0;
+    m.emissiveIntensity = on ? 1.1 * k : 0; m.opacity = on ? 0.95 : 0.6; h.material.opacity = on ? 0.85 * k : 0; h.visible = !!on;
   });
   R('rgb').rgb.forEach(({ m, h }, i) => {
     const c = o.rgb[i], mx = Math.max(...c);
+    h.visible = mx >= 0.03;
     if (mx < 0.03) { m.emissive.set('#000000'); m.color.set('#e8eef2'); h.material.opacity = 0; return; }
     C.setRGB(...eyeRGB(c), THREE.SRGBColorSpace);
     m.color.copy(C); m.emissive.copy(C); m.emissiveIntensity = 0.6 + 0.8 * mx; h.material.color.copy(C); h.material.opacity = 0.5 + 0.4 * mx;
   });
   if (lp.dirty !== indicators(o).map(x => x.name).join()) renderLedPanel(o);
-  const ring = R('buzz').ring; ring.material.opacity = o.buzz ? 0.7 * (1 - (time * 3 % 1)) : 0; const s = 1 + (time * 3 % 1) * 1.2; ring.scale.set(s, s, s);
+  const ring = R('buzz').ring; ring.material.opacity = o.buzz ? 0.7 * (1 - (time * 3 % 1)) : 0; const s = 1 + (time * 3 % 1) * 1.2; ring.scale.set(s, s, s); ring.visible = !!o.buzz;
   if (buzzGain) buzzGain.gain.setTargetAtTime(o.buzz ? 0.05 : 0, audio.currentTime, 0.005);
   drawLcd(o);
   const pinsOn = pending ? 0.12 : 0;
@@ -906,10 +914,11 @@ function visuals(o, dt, time) {
     if (id === pending) { op = 0.85; col = '#ffd24a'; }
     if (tracePins && tracePins.has(id) && !id.startsWith('rail.')) { op = 0.55 + 0.3 * Math.sin(time * 5); col = '#7cff9a'; }
     if (flashT > 0 && flashPins.includes(id)) { op = 0.4 + 0.4 * Math.sin(time * 12); col = '#7cff9a'; }
-    pin.hit.material.opacity = op; pin.hit.material.color.set(col);
+    pin.hit.material.opacity = op; pin.hit.material.color.set(col); pin.hit.visible = op > 0; // a 0-opacity mesh still costs a draw call (raycasts ignore .visible)
   }
   if (flashT > 0) flashT -= dt;
 }
+let hudHtml = '';
 function hud(o) {
   const b = (on, t) => `<span class="${on ? 'on' : ''}">${t} <b>${on ? 'ON' : 'off'}</b></span>`;
   const warn = [];
@@ -917,8 +926,9 @@ function hud(o) {
   if (world.overflow > 0.2) warn.push('<span class="bad">Tank overflowing!</span>');
   if (hw.issues.some(i => i.level === 'error')) warn.push('<span class="bad">Wiring errors: see Checks</span>');
   const spray = world.sprayL > 0 ? `<b>${world.sprayL.toFixed(2)} L</b> now` : `last <b>${world.lastSprayL.toFixed(2)} L</b>`;
-  $('read').innerHTML = `<span>Phase <b>${world.phase}</b> fire</span><span>Room <b>${world.temp.toFixed(1)} °C</b> · ${Math.round(world.hum)}%</span><span>Gas <b>${world.gasPpm} ppm</b></span><span>Tank <b>${Math.round(world.tank)}%</b> (${Math.round(world.tank * TANK_LITRES * 10)} mL)</span>${b(o.sprPump, 'Sprinkler pump')}<span>Sprayed ${spray}</span>${b(o.refPump, 'Refill pump')}${b(o.buzz, 'Buzzer')}${world.siphoningS ? '<span class="bad">Siphon: tank draining through the sprinkler tube (pump OFF)</span>' : ''}${world.siphoningR ? '<span class="bad">Siphon: tank filling through the refill tube (pump OFF)</span>' : ''}${warn.join('')}`;
-  const fb = $('bFire'); fb.textContent = world.flameVisible ? 'Put out fire' : 'Ignite fire'; fb.classList.toggle('on', world.flameVisible);
+  const html = `<span>Phase <b>${world.phase}</b> fire</span><span>Room <b>${world.temp.toFixed(1)} °C</b> · ${Math.round(world.hum)}%</span><span>Gas <b>${world.gasPpm} ppm</b></span><span>Tank <b>${Math.round(world.tank)}%</b> (${Math.round(world.tank * TANK_LITRES * 10)} mL)</span>${b(o.sprPump, 'Sprinkler pump')}<span>Sprayed ${spray}</span>${b(o.refPump, 'Refill pump')}${b(o.buzz, 'Buzzer')}${world.siphoningS ? '<span class="bad">Siphon: tank draining through the sprinkler tube (pump OFF)</span>' : ''}${world.siphoningR ? '<span class="bad">Siphon: tank filling through the refill tube (pump OFF)</span>' : ''}${warn.join('')}`;
+  if (html !== hudHtml) { hudHtml = html; $('read').innerHTML = html; } // only touch the DOM when the text changed
+  const fb = $('bFire'), ft = world.flameVisible ? 'Put out fire' : 'Ignite fire'; if (fb.textContent !== ft) fb.textContent = ft; fb.classList.toggle('on', world.flameVisible);
 }
 
 // ---------- LED indicator panel ----------
@@ -1056,21 +1066,40 @@ $('bGlow').onclick = e => { glowOn = !glowOn; e.currentTarget.setAttribute('aria
 // ---------- main loop ----------
 let testDriving = false;
 let last = performance.now(), hudT = 0;
+// Render on demand: the simulation runs every frame, but the 3D view is only redrawn while something moves
+// (camera, input, fire, pumps, particles, animations) or the scene's state changed, plus a slow heartbeat.
+// Nothing is drawn while another page (Calibration, Tests, ...) covers the 3D view. Low quality also caps the frame rate.
+const appEl = document.querySelector('main.app');
+let lastWork = 0, lastRender = 0, wakeUntil = 0, sceneSig = '';
+function wake(sec = 1.5) { wakeUntil = Math.max(wakeUntil, performance.now() + sec * 1000); }
+for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'touchmove', 'keydown']) addEventListener(ev, () => wake(), { passive: true, capture: true });
+S.controls.addEventListener('change', () => wake());
+const sceneKey = (o, wsig) => JSON.stringify(o) + lcdKey + wsig + canvas.width + 'x' + canvas.height + '|' + Math.round(world.tank * 10) + hoverPin + pending + selPart + layout + glowOn;
 const step = sec => {
   const o = hw.evaluate(); world.sprPump = o.sprPump; world.refPump = o.refPump;
   const f = hw.faults; world.siphonS = !!f.siphonS; world.holeS = !!f.holeS; world.siphonR = !!f.siphonR; world.holeR = !!f.holeR;
   world.step(sec); if (rt.state === 'running') maybeLog(o);
 };
 function frame(now) {
+  requestAnimationFrame(frame);
+  const Q = quality.tier;
+  if (Q.fps && now - lastWork < 1000 / Q.fps - 4) return; // frame-rate cap (low quality)
+  lastWork = now;
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!testDriving) { if (rt.state === 'running') rt.advance(dt * 1000 * speed, step); else step(dt * speed); } // a self-test drives time itself
   const o = hw.evaluate(), t = now / 1000;
   lastO = o; o.ping = hw.lastPing && performance.now() - hw.lastPing < 120;
   stepLayout(dt);
-  visuals(o, dt, t); S.dio.update(world, o, dt, t); insp.frame(t);
-  wires.update(t, glowOn ? liveHigh() : null); S.tick(dt); S.render();
-  if ((hudT -= dt) <= 0) { hudT = 0.12; hud(o); setStatus(); insp.update(); if (logChartDirty && $('tab-log').classList.contains('on')) drawLogChart(); }
-  requestAnimationFrame(frame);
+  const show3d = !appEl.hidden;
+  if (show3d) {
+    visuals(o, dt, t); const moving = S.dio.update(world, o, dt, t); insp.frame(t);
+    const wsig = wires.update(t, glowOn ? liveHigh() : null); S.tick(dt);
+    const sig = sceneKey(o, wsig);
+    if (moving || sig !== sceneSig || now < wakeUntil || S.flying || layoutAnim || tracePins || flashT > 0 || insp.current || rec || o.buzz || o.ping || now - lastRender >= Q.idleEvery * 1000) {
+      sceneSig = sig; lastRender = now; S.render();
+    }
+  }
+  if ((hudT -= dt) <= 0) { hudT = Q.hudEvery; setStatus(); if (show3d) { hud(o); insp.update(); } if (logChartDirty && $('tab-log').classList.contains('on')) drawLogChart(); }
 }
 renderGuide(); renderChecks();
 document.querySelectorAll('[data-layout]').forEach(b => b.onclick = () => {

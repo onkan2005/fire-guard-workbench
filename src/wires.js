@@ -1,6 +1,7 @@
 // Dupont jumper wires drawn as 3D tubes between pin anchors.
 // Visual state (hover, selected, traced, focused, live signal glow) is applied every frame in update().
 import * as THREE from 'three';
+import { quality } from './quality.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const housingGeo = new THREE.BoxGeometry(2.6, 14, 2.6);
@@ -71,7 +72,7 @@ export class WireLayer {
     // a router (set in Assembled layout) can send long wires along a cable harness instead of a free arc
     const pts = this.router ? this.router(it.w, a, b, it.seed) : null;
     if (pts) { const c = filletPath(pts, 3.5); it.tube.geometry = new THREE.TubeGeometry(c, Math.min(600, Math.ceil(c.getLength() / 2.5)), 0.85, 8); }
-    else it.tube.geometry = new THREE.TubeGeometry(this.curve(a, b, it.seed), 64, 0.85, 8);
+    else it.tube.geometry = new THREE.TubeGeometry(this.curve(a, b, it.seed), quality.tier.wireSeg[0], 0.85, quality.tier.wireSeg[1]);
     it.curve = it.tube.geometry.parameters.path;
     [a, b].forEach((e, i) => {
       const m = it.ends[i];
@@ -92,8 +93,9 @@ export class WireLayer {
   meshes() { const out = []; for (const it of this.items.values()) if (it.g.visible !== false && it.shown !== false) out.push(it.tube, ...it.ends); return out; }
   midpoint(id) { const it = this.items.get(id); return it && it.curve ? it.curve.getPointAt(0.5) : null; }
   // liveHigh(wire) -> true when the wire carries a HIGH logic signal (used for the optional glow)
+  // returns a short string of which wires are lit / shown, so the caller can tell when the picture changed
   update(t, liveHigh) {
-    const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5); let sig = '';
     for (const [id, it] of this.items) {
       const { w, material: m } = it;
       const inFocus = !this.focused || w.a.startsWith(this.focused + '.') || w.b.startsWith(this.focused + '.');
@@ -109,7 +111,9 @@ export class WireLayer {
       else if (id === this.hover) k = 0.35;
       else if (liveHigh && liveHigh(w)) k = 0.55;
       if (k) m.emissive.copy(it.color).multiplyScalar(k); else m.emissive.copy(BLACK);
+      sig += (shown ? 1 : 0) + (k ? 2 : 0);
     }
+    return sig + this.items.size;
   }
   showBand(fromPin, to) {
     if (!fromPin) { this.band.visible = false; return; }

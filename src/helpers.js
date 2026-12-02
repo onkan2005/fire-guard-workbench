@@ -1,5 +1,6 @@
 // Small geometry/material helpers. Units are millimetres, Y is up, bench top is y = 0.
 import * as THREE from 'three';
+import { quality } from './quality.js';
 
 export const PCB_Y = 2;          // PCBs sit on 2 mm standoffs
 export const TOP = PCB_Y + 1.6;  // top surface of a PCB
@@ -36,7 +37,7 @@ export function canvasTex(w, d, draw, k = 12) {
   const g = c.getContext('2d');
   g.scale(c.width / w, c.height / d); g.translate(w / 2, d / 2);
   draw(g);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = quality.tier.anisotropy;
   return t;
 }
 export function txt(g, s, x, y, size, color = '#f4f4f4', align = 'center', weight = 600) {
