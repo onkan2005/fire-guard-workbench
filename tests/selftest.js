@@ -105,7 +105,7 @@ export async function run(only = SECTIONS) {
       ok('Fire: fume LED red', litIn('FUME').join() === 'Red', litIn('FUME'));
       let on = 0, offc = 0; for (let i = 0; i < 8; i++) { await sim(250); out().buzz ? on++ : offc++; }
       ok('Fire: buzzer beeps (on and off)', on > 0 && offc > 0, `on ${on}, off ${offc}`);
-      await sim(5000);
+      await sim(2500);
       const cls = litIn('FIRE');
       ok('Fire: exactly one fire-class LED lit', cls.length === 1, cls);
       ok('Fire: LCD shows a fire class', /^FIRE:(LOW|MODERATE|HIGH|VERY HIGH|EXTREME)/.test(lcd()[3]), lcd()[3]);
@@ -165,7 +165,7 @@ export async function run(only = SECTIONS) {
         ok(`Reads ${pct}% within ±3%`, near(read, fg.world.tank, 3), `read ${read}%, actual ${fg.world.tank.toFixed(1)}%`);
       }
       const r = await runCode('#define TRIG 25\n#define ECHO 35\nvoid setup(){ Serial.begin(115200); pinMode(TRIG, OUTPUT); pinMode(ECHO, INPUT); }\nvoid loop(){ digitalWrite(TRIG, HIGH); delayMicroseconds(10); digitalWrite(TRIG, LOW); long us = pulseIn(ECHO, HIGH, 30000); Serial.println(us); delay(200); }\n', 700);
-      const us = lastNum(r.serial), expect = (150 - 115 * fg.world.tank / 100) / 1000 / (331.3 + 0.606 * 28) * 2 * 1e6; // measured tank, sound at 28 °C
+      const us = lastNum(r.serial), expect = (143 - (36 + 65 * fg.world.tank / 100)) / 1000 / (331.3 + 0.606 * 28) * 2 * 1e6; // measured tank, sound at 28 °C
       ok('pulseIn() returns the echo time', near(us, expect, 12), `${us} µs vs ${expect.toFixed(0)} µs`);
       const r2 = await runCode('void setup(){ Serial.begin(115200); pinMode(35, INPUT); Serial.println(pulseIn(35, HIGH, 30000)); }\nvoid loop(){ delay(1000); }\n', 200);
       ok('pulseIn() without a TRIG pulse → 0 + warning', lastNum(r2.serial) === 0 && /no TRIG pulse/.test(r2.serial), r2.serial.slice(-120));
@@ -430,15 +430,15 @@ void loop() { delay(1000); }
       ok('Automatic cards are badged and have simulator buttons', ['us', 'mq2', 'dht'].every(id => document.querySelector(`#calPage [data-cal="${id}"] .badge.auto`) && document.querySelector(`#calPage [data-act^="${id}:"]`)));
       fg.showPage('bench');
       let r = await runCode(fg.editor.value, 2500);
-      ok('Boot prints the calibration in use', /Calibration: DHT22 offset 0\.0 C, MQ-2 clean air 0\.30 V, tank empty 14\.3 cm, full 3\.8 cm/.test(r.serial), (r.serial.match(/Calibration:[^\n]*/) || [''])[0]);
+      ok('Boot prints the calibration in use', /Calibration: DHT22 offset 0\.0 C, MQ-2 clean air 0\.30 V, tank empty 10\.7 cm, full 4\.2 cm/.test(r.serial), (r.serial.match(/Calibration:[^\n]*/) || [''])[0]);
       // no physical calibration: the measured defaults already read the real tank right
       fg.world.pumpPower = false;
       for (const [pct, name] of [[2, 'EMPTY'], [20, 'NEAR EMPTY'], [50, 'HALF'], [90, 'FULL']]) {
         fg.world.tank = pct; await sim(600);
         const m = /TANK:(\d+)% (.*)/.exec(lcd()[1]) || [];
-        ok(`Uncalibrated, ${pct}% water (${(10.5 * pct / 100).toFixed(1)} cm) reads ${name}`, near(+m[1], pct, 2) && m[2].trim() === name, lcd()[1]);
+        ok(`Uncalibrated, ${pct}% water (${(3.6 + 6.5 * pct / 100).toFixed(1)} cm deep) reads ${name}`, near(+m[1], pct, 2) && m[2].trim() === name, lcd()[1]);
       }
-      fg.world.tank = 600 / 10.5; await sim(400); await fg.serialSend('dist'); await sim(400);
+      fg.world.tank = (60 - 36) / 65 * 100; await sim(400); await fg.serialSend('dist'); await sim(400);
       const dm = /Distance to the water: (\d+\.\d) cm \(middle value\)/.exec(serial().split('\n').reverse().join('\n'));
       ok('"dist" with 6.0 cm of water prints about 8.3 cm (14.3 − 6.0)', dm && near(+dm[1], 8.3, 0.2), dm && dm[0]);
       fg.world.pumpPower = true;
@@ -448,9 +448,9 @@ void loop() { delay(1000); }
       fg.world.pumpPower = false; fg.world.tank = 20; await sim(400);
       await fg.serialSend('empty'); await sim(1500);
       const sv = () => fg.nvs.data.fireguard || {};
-      ok('"empty" measures and saves the distance (in flash)', near(sv().tankEmpty, 14.3 - 10.5 * 0.2, 0.3), sv().tankEmpty);
+      ok('"empty" measures and saves the distance (in flash)', near(sv().tankEmpty, 10.7 - 6.5 * 0.2, 0.3), sv().tankEmpty);
       fg.world.tank = 80; await sim(400); await fg.serialSend('full'); await sim(1500);
-      ok('"full" measures and saves the distance', near(sv().tankFull, 14.3 - 10.5 * 0.8, 0.3), sv().tankFull);
+      ok('"full" measures and saves the distance', near(sv().tankFull, 10.7 - 6.5 * 0.8, 0.3), sv().tankFull);
       ok('Reply confirms what was saved', /Saved: tank full = \d+\.\d cm/.test(serial()), (serial().match(/Saved: tank[^\n]*/g) || []).join(' | '));
       fg.world.tank = 20; await sim(800);
       ok('The calibrated empty level now reads about 0 %', /TANK:[0-2]%/.test(lcd()[1]), lcd()[1]);
@@ -464,7 +464,7 @@ void loop() { delay(1000); }
       ok('"temp 30" saves a DHT22 offset of about +2 °C', near(sv().tempOffset, 2, 0.4), sv().tempOffset);
       ok('LCD shows the corrected temperature', /T:30C/.test(lcd()[2]), lcd()[2]);
       r = await runCode(fg.editor.value, 2500);
-      ok('Calibration survives a restart (saved in flash)', /tank empty 12\.\d cm, full 5\.\d cm/.test(r.serial), (r.serial.match(/Calibration:[^\n]*/) || [''])[0]);
+      ok('Calibration survives a restart (saved in flash)', /tank empty 9\.\d cm, full 5\.\d cm/.test(r.serial), (r.serial.match(/Calibration:[^\n]*/) || [''])[0]);
       await fg.serialSend('reset'); await sim(400);
       ok('"reset" clears every saved value', !sv().tankEmpty && !sv().mq2Clean && !sv().tempOffset, JSON.stringify(sv()));
       await fg.serialSend('hello'); await sim(400);
@@ -550,7 +550,7 @@ void loop() { delay(1000); }
           fg.world.reset(); fg.world.tank = 90; fg.rt.stop(); await wait(50); await fg.run(); await fg.simulate(3000);
           fg.world.ignite(); await fg.simulate(1500); fg.world.extinguish();
           let off = 0; for (let i = 0; i < 160 && off < 12; i++) { await fg.simulate(250); off = (o().sprPump || o().refPump) ? 0 : off + 1; }
-          const t0 = fg.world.tank, s0 = fg.world.siphonedL; await fg.simulate(10000); return { drop: t0 - fg.world.tank, ml: (fg.world.siphonedL - s0) * 1000 };
+          fg.world.tank = 95; const t0 = fg.world.tank, s0 = fg.world.siphonedL; await fg.simulate(10000); return { drop: t0 - fg.world.tank, ml: (fg.world.siphonedL - s0) * 1000 };
         };
         await tog('b:siphonS', true);
         const noHole = await pumpsOffAfterSpray();

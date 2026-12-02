@@ -1,15 +1,18 @@
 // The physical world around the electronics: fire, heat, gas, water.
 export const AMB = 28;
 // Same numbers as the firmware's TANK_FULL_ML and PUMP_ML_PER_S: the tank is a Nature Spring 1 L bottle cut at 13.3 cm,
-// holding about 0.52 L when full (10.5 cm of water); the sprinkler pump moves 25 mL/s.
-export const TANK_LITRES = 0.52;
-const FIRE_ML = 250;  // water that puts out the model fire
+// 0 % = the water just covers the pump (3.6 cm deep), 100 % = 6.5 cm higher: about 0.31 L usable; the sprinkler pump moves 25 mL/s.
+export const TANK_LITRES = 0.31;
+const FIRE_ML = 150;  // water that puts out the model fire (about half the 310 mL tank)
 export const PUMP_ML_PER_S = 25;
 const SPRAY_PCT_PER_S = PUMP_ML_PER_S / (TANK_LITRES * 1000) * 100;  // tank % the sprinkler takes per second
-// The real tank, measured (mm): it is TANK_HEIGHT_MM tall (13.3 cm) and "full" means 10.5 cm of water (TANK_FULL_MM deep).
-// The HC-SR04's face is TANK_FACE_MM above the tank floor: 1.0 cm above the rim and 3.8 cm above full water (min range 2 cm).
+// The real tank, measured (mm): it is TANK_HEIGHT_MM tall (13.3 cm); TANK_PUMP_MM of water just covers the pump (0 %) and
+// "full" means 10.1 cm of water (TANK_FULL_MM deep). The HC-SR04's face is TANK_FACE_MM above the tank floor: 1.0 cm above the
+// rim, 10.7 cm above the 0 % water and 4.2 cm above full water (min range 2 cm).
 // The firmware's TANK_EMPTY_CM / TANK_FULL_CM defaults are these same two distances, so no calibration is needed.
-export const TANK_HEIGHT_MM = 133, TANK_FULL_MM = 105, TANK_FACE_MM = 143;
+export const TANK_HEIGHT_MM = 133, TANK_PUMP_MM = 36, TANK_FULL_MM = 101, TANK_FACE_MM = 143;
+// water depth (mm) at a tank % (0 % = pump just covered)
+export const waterDepthMm = pct => TANK_PUMP_MM + (TANK_FULL_MM - TANK_PUMP_MM) * pct / 100;
 // Speed of sound (m/s) at an air temperature in °C. The firmware uses the same formula at AIR_TEMP_C = 28.
 export const soundSpeed = c => 331.3 + 0.606 * c;
 // Siphon: the small pumps don't seal, so once a pump has filled its tube, water keeps flowing through it with the pump
@@ -32,7 +35,7 @@ export class World {
   }
   get flameVisible() { return this.fire && this.hp > 0; }
   get gasPpm() { return Math.round(this.gasLeak + this.smoke); }
-  usDistanceMm() { return TANK_FACE_MM - TANK_FULL_MM * this.tank / 100 + (Math.random() - 0.5) * 0.6; }
+  usDistanceMm() { return TANK_FACE_MM - waterDepthMm(this.tank) + (Math.random() - 0.5) * 0.6; }
   get spraying() { return this.sprPump && this.pumpPower && this.tank > 0.3; } // pumpPower: the battery’s red lead is plugged in
   ignite() { this.fire = true; this.hp = 100; this.phase = 'during'; }
   extinguish() { this.fire = false; this.hp = 0; }

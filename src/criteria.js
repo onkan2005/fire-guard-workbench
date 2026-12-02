@@ -39,7 +39,7 @@ export const GROUPS = [
   ['LCD module', [
     ['L1', 'LCD shows the state of the sprinkler pump motor', 'Row 1: SPR:ON / SPR:OFF.', true],
     ['L2', 'LCD shows the state of the refill pump motor', 'Row 1: REF:ON / REF:OFF.', true],
-    ['L3', 'LCD shows the water level volume in the tank', 'Row 2: TANK:% + EMPTY / NEAR EMPTY / HALF / FULL; row 4: WATER:mL of the 520 mL tank.', true],
+    ['L3', 'LCD shows the water level volume in the tank', 'Row 2: TANK:% + EMPTY / NEAR EMPTY / HALF / FULL; row 4: WATER:mL of the 310 mL tank.', true],
     ['L4', 'LCD shows the environs temperature', 'Row 3: T:°C (and humidity), row 4 after a fire: before > peak > after.', true],
   ]],
   ['LED indicators', [
@@ -47,7 +47,7 @@ export const GROUPS = [
     ['I2', 'Refill pump, water level, fire class (off when no fire) and fume LEDs follow the conditions above', 'See R2, R3, S3, F1–F3: five RGB LEDs, one per module.', true],
   ]],
   ['Water level sensor', [
-    ['W1', 'Read and monitor the water volume in the tank: the current, real-time level', 'HC-SR04 14.3 cm above the floor: % of 10.5 cm and mL of 520 mL, middle of 5 quick readings every 0.25 s. The dry test uses it after typing "real".', true],
+    ['W1', 'Read and monitor the water volume in the tank: the current, real-time level', 'HC-SR04 10.7 cm above the 0 % water (pump just covered): % of 6.5 cm and mL of 310 mL, middle of 5 quick readings every 0.25 s. The dry test uses it after typing "real".', true],
   ]],
   ['Temperature / humidity sensor', [
     ['T1', 'Real-time temperature readings of the structure and its environs', 'DHT22 every 2 s on the LCD and Serial Monitor.', true],
@@ -99,10 +99,10 @@ export async function runChecks(fg, progress = () => { }) {
     W.temp = 28; W.pumpPower = false; W.tank = 50; await sim(600);
     const tm = /TANK:(\d+)%/.exec(lcd()[1]);
     mark('W1', 'main', tm && Math.abs(+tm[1] - 50) <= 3, lcd()[1]);
-    const waterRow = await until(() => /^WATER:\d+\/520mL/.test(lcd()[3]), 9000);
+    const waterRow = await until(() => /^WATER:\d+\/310mL/.test(lcd()[3]), 9000);
     const wm = /^WATER:(\d+)\//.exec(lcd()[3]);
-    mark('L3', 'main', waterRow && /HALF/.test(lcd()[1]) && wm && Math.abs(+wm[1] - 260) <= 20, lcd()[1] + ' / ' + lcd()[3]);
-    mark('W1', 'main', wm && Math.abs(+wm[1] - 260) <= 20, lcd()[3]);
+    mark('L3', 'main', waterRow && /HALF/.test(lcd()[1]) && wm && Math.abs(+wm[1] - 155) <= 15, lcd()[1] + ' / ' + lcd()[3]);
+    mark('W1', 'main', wm && Math.abs(+wm[1] - 155) <= 15, lcd()[3]);
     for (const [pct, col, name] of [[2, 'Red', 'EMPTY'], [20, 'Orange', 'NEAR EMPTY'], [50, 'Blue', 'HALF'], [90, 'Green', 'FULL']]) {
       W.tank = pct; await sim(600);
       mark('R2', 'main', led('TANK') === col && lcd()[1].endsWith(name), `${pct}% → ${led('TANK')} ${lcd()[1]}`);
@@ -168,9 +168,9 @@ export async function runChecks(fg, progress = () => { }) {
     await fg.serialSend('real'); W.pumpPower = false; W.tank = 50; await sim(1500);
     const dm = /TANK:(\d+)%/.exec(lcd()[1]);
     mark('W1', 'test', dm && Math.abs(+dm[1] - 50) <= 3, lcd()[1]);
-    const dWater = await until(() => /^WATER:\d+\/520mL/.test(lcd()[3]), 9000);
+    const dWater = await until(() => /^WATER:\d+\/310mL/.test(lcd()[3]), 9000);
     const dwm = /^WATER:(\d+)\//.exec(lcd()[3]);
-    mark('L3', 'test', dWater && dwm && Math.abs(+dwm[1] - 260) <= 20, lcd()[1] + ' / ' + lcd()[3]);
+    mark('L3', 'test', dWater && dwm && Math.abs(+dwm[1] - 155) <= 15, lcd()[1] + ' / ' + lcd()[3]);
     await fg.serialSend('tank 60'); W.pumpPower = true; await sim(600);
     progress('Dry test: pretend tank refill');
     await fg.serialSend('tank 2');

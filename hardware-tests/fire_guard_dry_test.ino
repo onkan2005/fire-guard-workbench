@@ -7,7 +7,7 @@
 //   - FIRE (a steady flame, or the DHT22 8 C above the room and at least 36 C) runs ONE pump sequence:
 //       sprinkler sprays the fire class's water volume (LOW 30 mL ... EXTREME 150 mL, at 25 mL/s; with no
 //       water the pump runs at most 3 s) -> pretend tank drops to 30 % -> refill 3 s -> pretend tank 96 %.
-//   - LCD: pump states, tank % and mL (520 mL tank), temperature, fire class + volume, and after a fire
+//   - LCD: pump states, tank % and mL (310 mL tank), temperature, fire class + volume, and after a fire
 //     the temperature before > during (peak) > after. The Serial Monitor prints the same FIRE REPORT.
 //     The sequence runs once per fire. It only runs again after the fire has been gone for 5 s,
 //     so a DHT22 that is still warm from the flame can't start the pumps over and over.
@@ -94,7 +94,7 @@ const float GAS_RISE_V    = 0.5;    // GAS when the MQ-2 is this far above clean
 const float GAS_CLEAR_V   = 0.3;    // ... and clear again below this
 const unsigned long MQ2_WARMUP_MS = 30000;   // a cold MQ-2 reads high: no gas alarm for the first 30 s
 const unsigned long SPRAY_MAX_MS  = 3000;    // DRY pumps: the sprinkler runs at most 3 s, whatever the volume
-const int TANK_FULL_ML     = 520;            // Nature Spring 1 L bottle cut at 13.3 cm, 11.5 cm of water
+const int TANK_FULL_ML     = 310;            // usable water: from just covering the pump (0 %) to 6.5 cm higher (100 %)
 const float PUMP_ML_PER_S  = 25.0;           // sprinkler pump flow
 const int SPRAY_ML[6] = {0, 30, 60, 90, 120, 150};  // water volume for each fire class: none, LOW .. EXTREME
 const unsigned long AFTER_MS      = 30000;   // "after the fire" temperature: 30 s after the fire is out
@@ -104,9 +104,10 @@ const unsigned long FLAME_HOLD_MS = 1500;    // a real flame flickers: hold it t
 const unsigned long QUIET_MS      = 500;     // after a relay click the pump/relay noise needs this long to die down
 const int REFILL_START = 30;   // % tank: refill at or below this
 const int REFILL_STOP  = 95;   // % tank: refill ends here
-// Tank measured with a ruler: sensor tip (mesh face) 14.3 cm above the inside floor, tank 13.3 cm tall, full = 10.5 cm of water.
-const float TANK_EMPTY_CM = 14.3; // sensor to the tank floor (tank empty)
-const float TANK_FULL_CM  = 3.8;  // sensor to the water when full: 14.3 - 10.5. Already calibrated, no need to type empty / full
+// Tank measured with a ruler: sensor tip (mesh face) 14.3 cm above the inside floor, tank 13.3 cm tall.
+// 0 % is the water just covering the pump (the pump stays out of the sensor's way), 100 % is 6.5 cm higher.
+const float TANK_EMPTY_CM = 10.7; // sensor to the water when it just covers the pump (0 %)
+const float TANK_FULL_CM  = 4.2;  // sensor to the water when full: 10.7 - 6.5. Already calibrated, no need to type empty / full
 const float AIR_TEMP_C    = 28.0; // room temperature, for the speed of sound (348 m/s at 28 C)
 
 // ---- pump sequence ----
