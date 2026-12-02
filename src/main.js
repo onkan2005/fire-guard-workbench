@@ -1039,7 +1039,7 @@ narrow.addEventListener('change', () => { askEl.hidden = !narrow.matches; });
 askEl.hidden = !narrow.matches;
 let demo = null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-function stopDemo() { if (demo) demo.stop = true; demo = null; demobar.hidden = true; clearTrace(); selWire(null); }
+function stopDemo() { if (demo) { demo.stop = true; if (demo.lid && layout === 'ours') setLidOpen(false); } demo = null; demobar.hidden = true; clearTrace(); selWire(null); }
 async function playDemo(step) {
   stopDemo();
   showPage('bench'); insp.close(false); selPart = null; selbar.style.display = 'none'; pending = null; wires.showBand(null);
@@ -1054,7 +1054,10 @@ async function playDemo(step) {
   };
   const A = new THREE.Vector3(), B = new THREE.Vector3();
   bar(`<b>${esc(step.title || 'Demo')}</b> <span class="mu">· ${list.length} connection${list.length === 1 ? '' : 's'}</span>`);
-  await sleep(700);
+  // Control box: the closed lid (LCD, LED board) sits over the pins, so open it while the demo runs
+  const box = layout === 'ours';
+  if (box && lidTo === 0) { setLidOpen(true); me.lid = true; }
+  await sleep(box ? 1100 : 700);
   for (let i = 0; i < list.length && !me.stop; i++) {
     const [a, b, c] = list[i];
     let w = hw.wires.find(x => (x.a === a && x.b === b) || (x.a === b && x.b === a)) || hw.wires.find(x => (x.a === a && same(x.b, b)) || (x.b === a && same(x.a, b)) || (x.a === b && same(x.b, a)) || (x.b === b && same(x.a, a)));
@@ -1063,8 +1066,15 @@ async function playDemo(step) {
     // camera: look at the middle of the two pins from the current direction, far enough to see both
     pinMap.get(a).anchor.getWorldPosition(A); pinMap.get(b).anchor.getWorldPosition(B);
     const mid = A.clone().add(B).multiplyScalar(0.5), span = A.distanceTo(B);
-    const dir = S.camera.position.clone().sub(S.controls.target).normalize();
-    S.flyTo(mid.clone().add(dir.multiplyScalar(Math.min(760, Math.max(140, span * 1.6 / Math.min(1, S.camera.aspect))))), mid); // portrait screens need more distance to fit both ends
+    // in the box look down from above the front (walls and the lid hide pins from low angles); elsewhere keep the user's view direction
+    const dir = box ? new THREE.Vector3(0.12, 1, 0.7).normalize() : S.camera.position.clone().sub(S.controls.target).normalize();
+    // the simulator panel covers the bottom of the 3D view: back off to fit both ends in what is visible, and aim lower
+    const H = canvas.clientHeight || 1, hudPx = Math.min(($('hud').offsetHeight || 0) + 20, H * 0.45), fwd = dir.clone().negate();
+    const dist = Math.min(900, Math.max(140, span * 1.6 / Math.min(1, S.camera.aspect) * H / (H - hudPx))); // portrait screens need more distance too
+    const upS = new THREE.Vector3().crossVectors(new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize(), fwd).normalize();
+    const shift = upS.multiplyScalar(-(2 * dist * Math.tan(THREE.MathUtils.degToRad(S.camera.fov / 2)) / H) * hudPx / 2);
+    const look = mid.clone().add(shift);
+    S.flyTo(look.clone().add(dir.multiplyScalar(dist)), look);
     if (w) traceWire(w.id); else { clearTrace(); flash([a, b]); }
     bar(`<span class="dstep">${i + 1}/${list.length}</span> <i class="wdot" style="background:${c || '#9aa3ab'}"></i><b>${esc(pinName(a))}</b> → <b>${esc(pinName(b))}</b>${note}`, '', (i + 1) / list.length);
     await sleep(2400);
@@ -1080,6 +1090,20 @@ const assistant = createAssistant({
   steps: G, pinName, play: playDemo,
   showPart: id => { setAsk(false); showPage('bench'); selectPart(id, true); },
   showPage: name => { setAsk(false); showPage(name); },
+  // what is on screen now, so "what is this" and "why is my pump off" can be answered
+  state: () => {
+    let wired = 0, total = 0; const missing = [];
+    for (const st of G()) { const n = st.wires.filter(([a, b]) => same(a, b)).length; wired += n; total += st.wires.length; if (n < st.wires.length) missing.push(st.title); }
+    const page = document.querySelector('.pagesw [data-page].on');
+    return { part: insp.current || selPart || null, page: page ? page.dataset.page : 'bench', layout, running: rt.state === 'running', wired, total, missing, hud: ($('hud').textContent || '').replace(/\s+/g, ' ').trim() };
+  },
+  // a page's text for the AI's notes (rendered once if it was never opened)
+  pageEl: name => {
+    const id = { cal: 'calPage', test: 'testPage', shop: 'shopPage', layout: 'layoutPage', crit: 'critPage' }[name], el = id && $(id);
+    if (!el) return null;
+    if (!el.textContent.trim()) { if (name === 'cal') cal.render(); else if (name === 'test') testPage.render(); else if (name === 'shop') shop.render(); else if (name === 'layout') layoutPage.render(); else return null; }
+    return el;
+  },
 });
 
 // ---------- data log (before / during / after the fire) ----------

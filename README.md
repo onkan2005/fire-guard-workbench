@@ -212,3 +212,16 @@ vendor/three               Three.js r160 (MIT)
 ```
 
 In the browser console, `__fg.simulate(5000)` advances 5 s of simulated time. This is handy when the tab is in the background.
+
+## Ask panel (free AI)
+
+The **? Ask** button answers questions about the build ("how do I connect the battery?", "what is this?" with a part
+selected, "how do I calibrate the DHT22?") and can play a 3D wiring demo. It costs nothing:
+
+- `/api/ask` (`api/ask.js` on Vercel, `serve.py` locally) sends the question plus the matching project notes to
+  Pollinations' free text API: no key, no account, no card. Free tier: one answer per 45 s; in between, and offline,
+  the panel answers from the project data itself.
+- Optional, faster: set a free `GROQ_API_KEY` (console.groq.com) or `GEMINI_API_KEY` (aistudio.google.com) in the
+  Vercel project's Environment Variables. Neither needs a card; the key stays on the server.
+
+Vercel Web Analytics is loaded on the deployed site only (turn it on under the project's Analytics tab; free on Hobby).
