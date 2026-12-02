@@ -71,12 +71,13 @@ const int ORANGE[3] = {255, 15, 0};   // red + a touch of green
 const int RED[3]    = {255, 0, 0};
 
 // ---- water ----
-// The tank is a Nature Spring 1 L bottle cut at 13.3 cm: about 7.8 cm wide inside, so 11.5 cm of water is about 520 mL
-// (check it once: fill to the full mark from a measuring cup).
-const int TANK_FULL_ML     = 520;   // water in the tank when it is full (11.5 cm deep)
+// The tank is a Nature Spring 1 L bottle cut at 13.3 cm, about 7.8 cm wide inside. 0 % = the water just covers the pump
+// (the pump can't use water below that), 100 % = 6.5 cm more water: about 310 mL usable
+// (check it once: from the 0 % level, pour to the full mark from a measuring cup).
+const int TANK_FULL_ML     = 310;   // usable water between 0 % (pump covered) and 100 % (6.5 cm higher)
 const float PUMP_ML_PER_S  = 25.0;  // sprinkler pump flow: run it 10 s into a measuring cup, divide the mL by 10
 // specific water volume sprayed for each fire class: none, LOW, MODERATE, HIGH, VERY HIGH, EXTREME
-const int SPRAY_ML[6] = {0, 30, 60, 90, 120, 150};  // a 520 mL tank: EXTREME uses under a third of it
+const int SPRAY_ML[6] = {0, 30, 60, 90, 120, 150};  // a 310 mL tank: EXTREME uses about half of it
 
 // ---- fire detection ----
 const float FIRE_RISE_C   = 8;      // heat alone is a fire when it is this far above the room ...
@@ -97,9 +98,10 @@ const unsigned long SETTLE_MS      = 5000;    // after spraying, wet sensors get
 const unsigned long AFTER_MS       = 30000;   // "after the fire" temperature: 30 s after the spraying ends
 const unsigned long REFILL_MAX_MS  = 90000;   // a refill that takes longer has no water to pump: stop
 const unsigned long REFILL_WAIT_MS = 60000;   // ... and wait this long before trying again
-// Tank measured with a ruler: sensor tip (mesh face) 14.3 cm above the inside floor, tank 13.3 cm tall, full = 10.5 cm of water.
-const float TANK_EMPTY_CM = 14.3; // sensor to the tank floor (tank empty)
-const float TANK_FULL_CM  = 3.8;  // sensor to the water when full: 14.3 - 10.5. Already calibrated, no need to type empty / full
+// Tank measured with a ruler: sensor tip (mesh face) 14.3 cm above the inside floor, tank 13.3 cm tall.
+// 0 % is the water just covering the pump (the pump stays out of the sensor's way), 100 % is 6.5 cm higher.
+const float TANK_EMPTY_CM = 10.7; // sensor to the water when it just covers the pump (0 %)
+const float TANK_FULL_CM  = 4.2;  // sensor to the water when full: 10.7 - 6.5. Already calibrated, no need to type empty / full
 const float AIR_TEMP_C    = 28.0; // room temperature, for the speed of sound (348 m/s at 28 C)
 
 DHT dht(DHT_PIN, DHT22);

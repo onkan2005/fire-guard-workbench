@@ -27,7 +27,7 @@ Switch it on in **clean air**: the MQ-2 warms up for 30 s (`WARMUP`) and then ta
 | 12 | Type `dist`, holding your hand flat 10 cm under the HC-SR04 | `Distance to the water: 10.0 cm` (± 1 cm) |
 | 13 | Type `real`, move your hand closer and farther | TANK % goes up as your hand gets closer. Type `tank 60` to go back |
 | 14 | Type `status` | One line with every reading |
-| 15 | 30 s after test 5 | Serial Monitor `FIRE REPORT: before … during (peak) … after …`; LCD row 4 shows `T:28>60>29C 30mL` in turn with `FIRE:NONE` and `WATER:312/520mL` |
+| 15 | 30 s after test 5 | Serial Monitor `FIRE REPORT: before … during (peak) … after …`; LCD row 4 shows `T:28>60>29C 30mL` in turn with `FIRE:NONE` and `WATER:186/310mL` |
 
 ## If the LEDs all turn white
 Electrical noise from the pumps, relays or buzzer scrambled the LED board. The sketch sets it up again every 10 s

@@ -331,10 +331,10 @@ if (saved.code && isOldDefault(saved.code)) { saved.code = buildSketch(options);
 else if (saved.code && (/shiftOut\(/.test(saved.code) || /PROBE_PIN/.test(saved.code)) && !/Adafruit_PWMServoDriver/.test(saved.code)) { saved.oldCode = saved.code; saved.code = buildSketch(options); migrated.push('your sketch was for the removed 74HC595 / probe build, so it was switched to the RGB + servo shield firmware (the old one is in the browser console as __fg.oldSketch)'); }
 // an edited RGB sketch that still drives the servo shield on the LCD's bus: tell the user what to change
 else if (saved.code && /Adafruit_PWMServoDriver\(0x40\)/.test(saved.code) && !/Wire1/.test(saved.code)) migrated.push('your edited sketch still has the servo shield on the LCD’s bus: use Adafruit_PWMServoDriver(0x40, Wire1) and add Wire1.begin(18, 23); in setup() (Reset code does it for you)');
-// The model tank was resized to the real one (13.3 cm, full at 10.5 cm, sensor tip 14.3 cm above the floor): a tank calibration saved
+// The model tank was resized to the real one (13.3 cm, sensor tip 14.3 cm above the floor, 0 % = 10.7 cm and full = 4.2 cm below it): a tank calibration saved
 // in the simulated flash for the old 9.3 cm model no longer fits, so drop it once and use the measured defaults.
 { const fg = nvs.data.fireguard, sim = nvs.data._sim || {};
-  if (sim.tankGeom !== '143/105') { if (fg && (fg.tankEmpty !== undefined || fg.tankFull !== undefined)) { delete fg.tankEmpty; delete fg.tankFull; migrated.push('the old model tank’s saved calibration was cleared (the tank now uses your measurements)'); } nvs.data._sim = { ...sim, tankGeom: '143/105' }; nvs.save(); } }
+  if (sim.tankGeom !== '107/42') { if (fg && (fg.tankEmpty !== undefined || fg.tankFull !== undefined)) { delete fg.tankEmpty; delete fg.tankFull; migrated.push('the old model tank’s saved calibration was cleared (the tank now uses your measurements)'); } nvs.data._sim = { ...sim, tankGeom: '107/42' }; nvs.save(); } }
 const editor = createEditor($('editor'), saved.code || buildSketch(options), () => { clearTimeout(editor._t); editor._t = setTimeout(save, 400); });
 const serialEl = $('serial');
 const serialListeners = [];

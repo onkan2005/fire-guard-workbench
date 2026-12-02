@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mat, box, cyl, shadow, canvasTex, txt, softSprite, tag, BLACK } from './helpers.js';
-import { TANK_HEIGHT_MM, TANK_FULL_MM, TANK_FACE_MM } from './world.js';
+import { TANK_HEIGHT_MM, TANK_FACE_MM, waterDepthMm } from './world.js';
 
 export const VIEWS = {
   bench: { pos: [10, 340, 370], target: [20, 0, 50] },
@@ -113,7 +113,7 @@ function buildDiorama(scene) {
   // tank
   // Tall tank read from above by the HC-SR04 (on a bracket over the rim); FULL = water depth when full.
   // The diorama is drawn smaller than life: the real tank is scaled so the sensor face stays under its bracket plate.
-  const VIS = 93.4 / TANK_FACE_MM, FULL = TANK_FULL_MM * VIS, FACE = TANK_FACE_MM * VIS;
+  const VIS = 93.4 / TANK_FACE_MM, FACE = TANK_FACE_MM * VIS, DEPTH = pct => waterDepthMm(pct) * VIS;  // 0 % still covers the pump
   const T = { x: -60, z: -300, r: 40, h: 3 + TANK_HEIGHT_MM * VIS };
   const tankWall = shadow(new THREE.Mesh(new THREE.CylinderGeometry(T.r, T.r, T.h, 48, 1, true), glass)); tankWall.position.set(T.x, Y0 + T.h / 2, T.z); tankWall.castShadow = false; g.add(tankWall);
   cyl(g, T.r + 1, 3, mat('#9aa3ab'), T.x, Y0, T.z, 48);
@@ -121,7 +121,7 @@ function buildDiorama(scene) {
   const wgeo = new THREE.CylinderGeometry(T.r - 1.5, T.r - 1.5, 1, 48); wgeo.translate(0, 0.5, 0);
   const tankWater = new THREE.Mesh(wgeo, waterMat); tankWater.position.set(T.x, Y0 + 3, T.z); g.add(tankWater);
   for (const [f, n] of [[1 / 3, '1/3'], [2 / 3, '2/3'], [1, 'FULL']]) {
-    const y = Y0 + 3 + FULL * f;
+    const y = Y0 + 3 + DEPTH(f * 100);
     const tick = new THREE.Mesh(new THREE.BoxGeometry(8, 1, 1), mat('#e9eef2')); tick.position.set(T.x - 4, y, T.z + T.r + 0.5); g.add(tick);
     const tt = canvasTex(24, 8, c => txt(c, n, -12, 0, 6, '#e9eef2', 'left'), 6);
     const tm = new THREE.Mesh(new THREE.PlaneGeometry(24, 8), new THREE.MeshBasicMaterial({ map: tt, transparent: true })); tm.position.set(T.x + 18, y, T.z + T.r + 1); g.add(tm);
@@ -154,7 +154,7 @@ function buildDiorama(scene) {
   // top of the tube: a dark 1 mm opening (drawn bigger so you can see it) with a label.
   const topOver = (curve, inside) => { let best = null; for (let i = 0; i <= 400; i++) { const u = i / 400, p = curve.getPointAt(u); if (inside(p) && (!best || p.y > best.p.y)) best = { u, p }; } return best; };
   const holeSpot = {
-    S: { curve: sprCurve, ...topOver(sprCurve, p => Math.hypot(p.x - T.x, p.z - T.z) < T.r - 6), waterY: w => Y0 + 3 + FULL * w.tank / 100 },
+    S: { curve: sprCurve, ...topOver(sprCurve, p => Math.hypot(p.x - T.x, p.z - T.z) < T.r - 6), waterY: w => Y0 + 3 + DEPTH(w.tank) },
     R: { curve: refillCurve, ...topOver(refillCurve, p => Math.abs(p.x - B.x) < B.w / 2 - 8 && Math.abs(p.z - B.z) < B.d / 2 - 8), waterY: () => Y0 + 37 },
   };
   const NJ = 26, NB = 12;
@@ -240,10 +240,10 @@ function buildDiorama(scene) {
   function spawn(list, x, y, z, spread) { const p = list.find(q => !q.on); if (!p) return; p.on = true; p.l = 0; p.s.visible = true; p.s.position.set(x + (Math.random() - 0.5) * spread, y, z + (Math.random() - 0.5) * spread); p.v.set((Math.random() - 0.5) * 8, 18 + Math.random() * 10, (Math.random() - 0.5) * 8); }
 
   function update(w, o, dt, time) {
-    tankWater.scale.y = Math.max(0.01, FULL * w.tank / 100);
+    tankWater.scale.y = Math.max(0.01, DEPTH(w.tank));
     if (o.ping) pingA = 0.45; pingA = Math.max(0, pingA - dt * 2.5);
     pingMat.opacity = pingA;
-    beams.forEach(b => { b.scale.y = Math.max(1, FACE - FULL * w.tank / 100); });
+    beams.forEach(b => { b.scale.y = Math.max(1, FACE - DEPTH(w.tank)); });
     // fire
     const fl = w.flameVisible, k = fl ? 0.25 + 0.85 * w.hp / 100 : 0;
     fire.visible = fl;
