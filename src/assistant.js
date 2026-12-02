@@ -157,10 +157,12 @@ export function createAssistant(ctx) {
     const t = q.toLowerCase();
     // off-topic about the people behind it: a grumpy little joke, then back to the build
     if (/\b(who|whose)\b.*\b(own|owns|owner|made|make|created|create|built|build|wrote|coded|code|developer|author|behind)\b|\bwho are you\b|\bare you (an? )?(ai|bot|human|chatgpt|claude)\b/.test(t) && !partScores(q).length) {
-      const quips = [
+      const quips = /\b(who are you|are you)\b/.test(t) ? [
+        'Who am I? A very tired helper living inside an ESP32 simulator. Ask me something about the project before I overheat like the DHT22 in a fire test.',
+        'I’m the voice in the breadboard. That’s all you need to know. Now ask me something about the wiring.',
+      ] : [
         'I don’t know, it was vibe coded by someone for their project and I just got dragged in here to answer your questions. Please stick to the project or I’m just gonna start beeping like the buzzer on GPIO19.',
         'No idea. Somebody vibe coded this for their project and left me here guarding the wires. Ask me about the build, or I’ll set off the sprinkler. Just kidding. Mostly.',
-        'Who am I? A very tired helper living inside an ESP32 simulator. Ask me something about the project before I overheat like the DHT22 in a fire test.',
       ];
       return { html: `<p>${esc(quips[Math.floor(Math.random() * quips.length)])}</p><p class="mu">Try one of these instead:</p>`, suggest: true, quip: true };
     }
@@ -199,12 +201,30 @@ export function createAssistant(ctx) {
   // ---------- free AI ----------
   const LIMIT = 15500; // the free tier takes 16,000 characters per question
   let freeAt = 0; // the free tier answers once every 45 s
-  const history = []; // [{ role, content }]
+  // ---------- memory: the chat is kept on this device (localStorage), so it survives a reload ----------
+  const MEM = 'fireguard-ask-memory', MAX = 30;
+  let mem = [];
+  try { mem = JSON.parse(localStorage.getItem(MEM) || '[]'); if (!Array.isArray(mem)) mem = []; } catch { mem = []; }
+  const save = () => { mem = mem.slice(-MAX); try { localStorage.setItem(MEM, JSON.stringify(mem)); } catch { } };
+  const keyOf = (q, cur) => q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + (THIS.test(q.toLowerCase()) ? '@' + (cur.part || '') : '');
+  // the earlier turn this question repeats (same words, or nearly: "how do i connect the battery" ~ "connect battery how")
+  function repeatOf(q, cur) {
+    const k = keyOf(q, cur), ws = new Set(words(q));
+    for (let i = mem.length - 1; i >= 0; i--) {
+      const m = mem[i]; if (!m.html) continue;
+      if (m.key === k) return m;
+      if (THIS.test(q.toLowerCase()) || !ws.size) continue;
+      const o = new Set(words(m.q)), inter = [...ws].filter(w => o.has(w)).length;
+      if (o.size && inter / (ws.size + o.size - inter) >= 0.8) return m;
+    }
+    return null;
+  }
+  const history = () => mem.slice(-6).flatMap(m => [{ role: 'user', content: m.q }, { role: 'assistant', content: (m.text || strip(m.html || '')).slice(0, 500) }]);
   function system(cur) {
     const ids = ctx.parts().map(p => `${p.id} (${p.short})`).join(', ');
     return `You are the helper inside "Fire Guard Workbench", a web app for a school workshop project: an ESP32 fire guard with a DHT22, an MQ-2 gas sensor, an IR flame sensor, an HC-SR04 tank level sensor, a 2-channel relay switching a sprinkler pump and a refill pump from a 4xAAA 6 V pack, a 20x4 I2C LCD, a PCA9685 driving RGB LEDs and an active buzzer. The app shows the build in 3D, simulates it, and has pages: 3D workbench, Box wiring, Shopping & photos, Calibration, Tests, Criteria.
 Answer using the PROJECT NOTES; they are the truth for pins, wiring and values of this build. Never invent pins or values; if the notes do not cover something, say so in one sentence and give short general advice. "This", "it" or "that" usually means the selected part in STATE.
-Personality: helpful and clear about the project, but a little grumpy and funny about anything else. If the question is off-topic or about things the notes cannot know (who owns or made the project, who you are, school gossip, homework for other subjects, random trivia), reply in one or two short, playful, mock-irritated sentences, then pull them back to the project with a concrete suggestion. Example for "who owns this project": "I don't know, it was vibe coded by someone for their project and I just got dragged in here to answer your questions. Please stick to the project or I'm just gonna start beeping like the buzzer on GPIO19. Ask me how to wire the relay instead." Vary the wording, keep it friendly (never insulting or rude), and never refuse real project questions.
+Personality: helpful and clear about the project, but a little grumpy and funny about anything else. If the question is off-topic or about things the notes cannot know (who owns or made the project, who you are, school gossip, homework for other subjects, random trivia), reply in one or two short, playful, mock-irritated sentences, then pull them back to the project with a concrete suggestion. Example for "who owns this project": "I don't know, it was vibe coded by someone for their project and I just got dragged in here to answer your questions. Please stick to the project or I'm just gonna start beeping like the buzzer on GPIO19. Ask me how to wire the relay instead." Vary the wording, keep it friendly (never insulting or rude), and never refuse real project questions. You remember the earlier messages of this chat: if the user asks again something you already answered (even reworded), open with a short grumpy-funny remark ("Didn't you ask me that already?") and then answer again briefly; if they refer to an earlier answer, use it.
 Be brief and practical: at most about 150 words, short bullets or numbered steps, plain Markdown (no tables, no headings bigger than ###). Reply in the user's language.
 After the answer you may add control lines, each on its own line:
 DEMO: <part id>  - when the user wants to see or do the wiring of a part (the app then animates each connection in 3D)
@@ -218,8 +238,8 @@ STATE: page ${cur.page || 'bench'}; layout ${cur.layout || 'bench'}; selected pa
     try { return await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal }); }
     finally { clearTimeout(to); }
   }
-  async function askAI(q, cur) {
-    const sys0 = system(cur), past = history.slice(-4).map(m => ({ role: m.role, content: m.content.slice(0, 500) }));
+  async function askAI(q, cur, hint = '') {
+    const sys0 = system(cur) + (hint ? '\n' + hint : ''), past = history().slice(-8).map(m => ({ role: m.role, content: m.content.slice(0, 500) }));
     const fixed = sys0.length + past.reduce((s, m) => s + m.content.length, 0) + q.length + 200;
     const { notes } = notesFor(q + ' ' + past.filter(m => m.role === 'user').slice(-1).map(m => m.content).join(' '), cur, Math.max(1500, LIMIT - fixed));
     const messages = [{ role: 'system', content: `${sys0}\n\nPROJECT NOTES:\n${notes}` }, ...past, { role: 'user', content: q }];
@@ -263,24 +283,113 @@ STATE: page ${cur.page || 'bench'}; layout ${cur.layout || 'bench'}; selected pa
     log.scrollTop = d.offsetTop - 8;
     return acts;
   }
+  const WAIT = '<p class="askwait"><i></i><i></i><i></i> <span class="mu">Thinking…</span></p>';
+  const viaText = via => via === 'free' ? 'free AI · may be wrong, check the Guide' : via ? `AI (${via}) · may be wrong, check the Guide` : '';
+  // remember a turn (the parts of the answer that can be stored: html, the demo's wires, part, page)
+  function remember(turn, r, extra = {}) {
+    Object.assign(turn, { html: r.html, step: r.step ? { title: r.step.title, why: r.step.why || '', wires: r.step.wires } : null, part: r.part || null, page: r.page || null, suggest: !!r.suggest, t: Date.now() }, extra);
+    if (!mem.includes(turn)) mem.push(turn);
+    save();
+  }
+  const ago = t => { const s = (Date.now() - t) / 1000; return s < 90 ? 'like a minute ago' : s < 3600 ? `${Math.round(s / 60)} minutes ago` : s < 86400 ? `${Math.round(s / 3600)} hours ago` : 'the other day'; };
+  // repeated questions: a grumpy remark built from what was asked, how often and how long ago
+  const PART_JOKE = {
+    psu: 'It’s still four AAA cells making 6 V. They didn’t change while you blinked.',
+    pumpS: 'The sprinkler pump keeps cycling, and apparently so does this question.',
+    pumpR: 'The refill pump refills the tank, not my patience.',
+    relay: 'The relay still clicks exactly the way it did last time.',
+    lcd: 'If the LCD could roll its pixels at you, it would right now.',
+    buzz: 'Keep this up and I’ll let the buzzer on GPIO19 answer instead.',
+    dht: 'Even the DHT22 is sweating at how often you ask this.',
+    mq2: 'The MQ-2 could smell this repeat coming from across the room.',
+    flame: 'This question is on fire. Not the good kind.',
+    us: 'The HC-SR04 literally bounces things back, and even it is tired of this one.',
+    div: 'The divider still divides. Math didn’t change since last time.',
+    div2: 'Three 1 kΩ resistors, same as before. They didn’t multiply.',
+    esp: 'The ESP32 has 520 KB of RAM and it remembers this better than you do.',
+    rail: 'Same rails, same holes, same answer.',
+    pcas: 'The PCA9685 has 16 channels and you’re stuck on this one.',
+    pca: 'The PCA9685 has 16 channels and you’re stuck on this one.',
+    rgb: 'My LEDs are blinking red at this repeat.',
+    panel: 'My LEDs are blinking red at this repeat.',
+  };
+  const OPEN = [
+    [ // second time
+      'Didn’t you ask me about {topic} {ago}?',
+      '{topic} again? We literally just did this {ago}.',
+      'Déjà vu. You asked about {topic} {ago}.',
+      'Hold on, {topic}? I answered that {ago}. Were you even reading?',
+      'Ah yes, {topic}. A classic. From {ago}.',
+    ],
+    [ // third time
+      'Third time asking about {topic}. Are you testing my memory? Because mine works fine.',
+      '{topic}, round three. I’m starting to think you just like hearing me talk.',
+      'Okay, {topic} for the third time. Should I tattoo it on the breadboard?',
+    ],
+    [ // more
+      'I’m printing the {topic} answer on the LCD so you stop asking.',
+      '{topic} again. I’m not mad, I’m just disappointed. And a little overheated.',
+      'At this point {topic} is our song. Fine. One more time.',
+      'You and {topic}, name a more iconic duo. I’ll wait.',
+    ],
+  ];
+  const CLOSE = ['Fine, here it is again:', 'Same answer, still correct:', 'Here, read it slowly this time:', 'One more time, with feeling:', 'Copy-paste from my memory:'];
+  let lastGrump = '';
+  function grump(q, prev) {
+    const p = partScores(q)[0], f = FAQ.find(x => x.intent && words(q).some(w => x.intent.split(' ').includes(w)));
+    const short = p && (/^[A-Z][a-z]/.test(p[1].short) ? p[1].short[0].toLowerCase() + p[1].short.slice(1) : p[1].short); // "the relay", but "the DHT22"
+    const topic = p ? 'the ' + short : f && f.page ? PAGES[f.page].toLowerCase() : `“${q.length > 40 ? q.slice(0, 38) + '…' : q}”`;
+    const pick = a => { const opts = a.filter(x => x !== lastGrump); return opts[Math.floor(Math.random() * opts.length)] || a[0]; };
+    const tpl = pick(OPEN[Math.min(prev.repeats, 3) - 1]); lastGrump = tpl; // never the same opener twice in a row
+    let s = tpl.replace('{topic}', topic).replace('{ago}', ago(prev.t));
+    s = s[0].toUpperCase() + s.slice(1);
+    const joke = p && PART_JOKE[p[1].id] && Math.random() < 0.7 ? ' ' + PART_JOKE[p[1].id] : '';
+    return `${s}${joke} ${pick(CLOSE)}`;
+  }
   let busy = false;
   async function ask(q, { offlineOnly = false } = {}) {
     q = q.trim().slice(0, 500); if (!q || busy) return;
     if (!offlineOnly) add('me', esc(q));
     const cur = ctx.state ? ctx.state() : {};
-    const d = add('bot', '<p class="askwait"><i></i><i></i><i></i> <span class="mu">Thinking…</span></p>');
-    const quick = answer(q, cur);
-    if (quick.quip) { setTimeout(() => render(d, quick), 500); return; } // "who owns this": no need to bother the AI
-    if (offlineOnly || !navigator.onLine) { render(d, answer(q, cur), offlineOnly ? '' : 'offline answer (no internet)'); return; }
-    busy = true; form.classList.add('busy');
+    const d = add('bot', WAIT);
+    const quick = answer(q, cur), turn = { q, key: keyOf(q, cur) };
+    const prev = !offlineOnly && repeatOf(q, cur);
+    if (quick.quip && !prev) { setTimeout(() => { render(d, quick); remember(turn, quick, { text: strip(quick.html) }); }, 500); return; } // "who owns this": no need to bother the AI
+    if (prev) { // asked before: a grumpy remark about it, then the answer again
+      const n = (prev.repeats || 0) + 1; prev.repeats = n; save();
+      const local = () => {
+        const acts = render(d, { ...prev, html: `<p class="askgrump">${esc(grump(q, prev))}</p><div class="askprev">${prev.html}</div>` }, prev.via ? viaText(prev.via) + ' · from earlier' : 'from earlier');
+        button(acts, '↻ Ask the AI anyway', '', e => { e.currentTarget.remove(); retry(d, q, turn); });
+      };
+      // the AI, when it is free, writes its own remark about this exact topic (it sees the earlier turns)
+      if (navigator.onLine && Date.now() >= freeAt && !busy) {
+        busy = true; form.classList.add('busy');
+        try {
+          const a = await askAI(q, cur, `REPEAT: the user already asked this ${n === 1 ? 'once' : n + ' times'} before (last time ${ago(prev.t)}). Open with one fresh, specific, grumpy-funny remark about being asked again that mentions the topic (not a generic "didn't you ask that already"), then answer again briefly.`), r = controls(a.text);
+          render(d, r, viaText(a.via));
+          remember(turn, r, { text: a.text, via: a.via, repeats: n });
+        } catch { local(); } finally { busy = false; form.classList.remove('busy'); }
+      } else setTimeout(local, 600);
+      return;
+    }
+    if (offlineOnly) { render(d, quick); return; }
+    if (!navigator.onLine) { render(d, quick, 'offline answer (no internet)'); remember(turn, quick); return; }
+    await retry(d, q, turn, quick);
+  }
+  // ask the AI for one turn; on failure show the offline answer with a way to try again
+  async function retry(d, q, turn, offline) {
+    if (busy) return;
+    busy = true; form.classList.add('busy'); d.innerHTML = WAIT;
+    const cur = ctx.state ? ctx.state() : {};
     try {
-      const a = await askAI(q, cur);
-      history.push({ role: 'user', content: q }, { role: 'assistant', content: a.text });
-      render(d, controls(a.text), a.via === 'free' ? 'free AI · may be wrong, check the Guide' : `AI (${a.via}) · may be wrong, check the Guide`);
+      const a = await askAI(q, cur), r = controls(a.text);
+      render(d, r, viaText(a.via));
+      remember(turn, r, { text: a.text, via: a.via });
     } catch (e) {
-      const wait = e && e.wait;
-      const acts = render(d, answer(q, cur), wait ? `The free AI answers once every 45 s; this answer is from the project data.` : 'The AI could not be reached; this answer is from the project data.');
-      const b = button(acts, '↻ Ask the AI', '', () => { b.remove(); retry(d, q); });
+      const wait = e && e.wait, r = offline || answer(q, cur);
+      const acts = render(d, r, wait ? 'The free AI answers once every 45 s; this answer is from the project data.' : 'The AI could not be reached; this answer is from the project data.');
+      if (!turn.html) remember(turn, r);
+      const b = button(acts, '↻ Ask the AI', '', () => { b.remove(); retry(d, q, turn, r); });
       if (wait) {
         b.disabled = true; const end = Date.now() + wait;
         const tick = () => { const s = Math.ceil((end - Date.now()) / 1000); if (!b.isConnected) return; if (s <= 0) { b.disabled = false; b.textContent = '↻ Ask the AI'; } else { b.textContent = `↻ Ask the AI (${s} s)`; setTimeout(tick, 1000); } };
@@ -288,18 +397,19 @@ STATE: page ${cur.page || 'bench'}; layout ${cur.layout || 'bench'}; selected pa
       }
     } finally { busy = false; form.classList.remove('busy'); }
   }
-  async function retry(d, q) {
-    if (busy) return;
-    busy = true; form.classList.add('busy'); d.innerHTML = '<p class="askwait"><i></i><i></i><i></i> <span class="mu">Thinking…</span></p>';
-    try {
-      const a = await askAI(q, ctx.state ? ctx.state() : {});
-      history.push({ role: 'user', content: q }, { role: 'assistant', content: a.text });
-      render(d, controls(a.text), a.via === 'free' ? 'free AI · may be wrong, check the Guide' : `AI (${a.via}) · may be wrong, check the Guide`);
-    } catch (e) {
-      render(d, answer(q),e && e.wait ? `Still busy, try again in ${Math.ceil(e.wait / 1000)} s.` : 'The AI could not be reached.');
-    } finally { busy = false; form.classList.remove('busy'); }
+  // the earlier chat, shown again after a reload
+  mem = mem.filter(m => m && m.q && m.html);
+  if (mem.length) {
+    add('note', `<span>Earlier chat (remembered on this device)</span>`);
+    for (const m of mem.slice(-10)) { add('me', esc(m.q)); render(add('bot', ''), m, m.via ? viaText(m.via) : ''); }
   }
+  const forget = document.getElementById('askForget');
+  if (forget) forget.onclick = () => {
+    mem = []; save();
+    [...log.children].slice(1).forEach(c => c.remove());
+    add('bot', '<p>Memory wiped. Who are you again? Kidding. Ask away.</p>');
+  };
   form.onsubmit = e => { e.preventDefault(); if (busy) return; const q = input.value; input.value = ''; ask(q); };
   log.addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (b) ask(b.dataset.q); });
-  return { answer, ask, notesFor: (q, cur = ctx.state ? ctx.state() : {}) => notesFor(q, cur, LIMIT - 3000), md, controls, get history() { return history; } };
+  return { answer, ask, notesFor: (q, cur = ctx.state ? ctx.state() : {}) => notesFor(q, cur, LIMIT - 3000), md, controls, get history() { return history(); }, get memory() { return mem; } };
 }

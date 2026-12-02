@@ -82,7 +82,7 @@ if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
     <div class="demobar" id="demobar" role="status" hidden></div>
     <button class="askfab" id="askFab" aria-controls="askPanel" aria-expanded="false" title="Ask about the build, a part, a pin or the app">? Ask</button>
     <aside class="askpanel" id="askPanel" hidden aria-label="Ask about the project">
-      <div class="askhead"><b>Ask about the build</b><span class="mu small">free AI that knows this project’s parts and wiring · works offline too</span><button class="sm" id="askClose" aria-label="Close">✕</button></div>
+      <div class="askhead"><b>Ask about the build</b><span class="mu small">free AI that knows this project’s parts and wiring · works offline too</span><button class="sm" id="askForget" title="Forget this chat (it is remembered on this device)">Forget</button><button class="sm" id="askClose" aria-label="Close">✕</button></div>
       <div class="asklog" aria-live="polite"></div>
       <form class="askform"><input type="text" placeholder="e.g. How do I connect the battery?" aria-label="Your question" autocomplete="off"><button class="primary" type="submit">Ask</button></form>
     </aside>
