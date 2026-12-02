@@ -100,6 +100,16 @@ export function createAssistant(ctx) {
   const partById = id => ctx.parts().find(p => p.id === id);
 
   // ---------- project notes, cut into chunks the question can be matched against ----------
+  // docs/assistant-knowledge.md: hand-written notes per component ("## Title {partId}", "Keywords: ...", text).
+  // Anyone can teach the helper more by editing that file.
+  let docs = [];
+  const docsReady = fetch(new URL('../docs/assistant-knowledge.md', import.meta.url)).then(r => r.ok ? r.text() : '').then(md => {
+    docs = md.split(/^## /m).slice(1).map(sec => {
+      const lines = sec.split('\n'), head = lines.shift(), m = /\{(\w+)\}\s*$/.exec(head);
+      const kw = lines.findIndex(l => /^Keywords:/i.test(l)), k = kw >= 0 ? lines.splice(kw, 1)[0].replace(/^Keywords:\s*/i, '') : '';
+      return { title: head.replace(/\{\w+\}\s*$/, '').trim(), part: m ? m[1] : undefined, k, text: squash(lines.join(' ')).slice(0, 2000), doc: true };
+    }).filter(c => c.text);
+  }).catch(() => { });
   let pageChunks = null;
   function pagesKB() {
     if (pageChunks) return pageChunks;
@@ -128,7 +138,7 @@ export function createAssistant(ctx) {
     }
     for (const s of ctx.steps()) out.push({ part: s.part, title: `Build guide step: ${s.title}`, text: squash(`${s.why || ''} Wires: ${s.wires.map(([a, b]) => `${ctx.pinName(a)} -> ${ctx.pinName(b)}`).join('; ')}`) });
     for (const f of FAQ) out.push({ title: 'Using the app', text: strip(f.a), page: f.page, k: f.k });
-    return out.concat(pagesKB());
+    return out.concat(docs, pagesKB());
   }
   // the chunks that best match the question, up to `budget` characters
   function notesFor(q, cur, budget) {
@@ -136,11 +146,12 @@ export function createAssistant(ctx) {
     if (cur.part && (THIS.test(q.toLowerCase()) || !hit.size)) hit.add(cur.part);
     const aliasWords = [...hit].flatMap(id => (ALIAS[id] || '').split(' ').filter(w => w.length > 2));
     const scored = kb().map(c => {
-      const t = (c.title + ' ' + c.text + ' ' + (c.k || '')).toLowerCase(), head = c.title.toLowerCase();
+      const t = (c.title + ' ' + c.text + ' ' + (c.k || '')).toLowerCase(), head = (c.title + ' ' + (c.k || '')).toLowerCase(); // title + keywords count most
       let s = 0;
       for (const w of ws) if (t.includes(w)) s += head.includes(w) ? 3 : 1;
       for (const w of aliasWords) if (head.includes(w)) { s += 2; break; }
       if (c.part && hit.has(c.part)) s += 6;
+      if (s && c.doc) s += 2; // the hand-written knowledge file beats raw page text
       return [s, c];
     }).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]);
     const picked = []; let used = 0;
@@ -170,9 +181,9 @@ export function createAssistant(ctx) {
     const g = /(?:gpio|pin|io)\s*(\d{1,2})\b/.exec(t);
     if (g) {
       const pin = 'esp.' + g[1], ws = ctx.steps().flatMap(s => s.wires.filter(([a, b]) => a === pin || b === pin).map(w => [w, s]));
-      if (!ws.length) return { html: `<p>Nothing in this build is wired to <b>GPIO${g[1]}</b>.</p>` };
+      if (!ws.length) return { html: `<p>Nothing in this build is wired to <b>GPIO${g[1]}</b>.</p>`, sure: true };
       const step = { title: 'GPIO' + g[1], why: '', wires: ws.map(([w]) => w) };
-      return { html: `<p><b>GPIO${g[1]}</b> goes to:</p><ul class="conns">${ws.map(([w]) => conn(w)).join('')}</ul><p class="mu">${esc(ws[0][1].why)}</p>`, step };
+      return { html: `<p><b>GPIO${g[1]}</b> goes to:</p><ul class="conns">${ws.map(([w]) => conn(w)).join('')}</ul><p class="mu">${esc(ws[0][1].why)}</p>`, step, sure: true };
     }
     let scored = partScores(q);
     if (cur.part && THIS.test(t) && (!scored.length || scored[0][0] < 3)) { const p = partById(cur.part); if (p) scored = [[9, p]]; } // "what is this"
@@ -182,10 +193,14 @@ export function createAssistant(ctx) {
     if (faq && faq[2] && faq[1].page) {
       const p = scored[0] && scored[0][1], words2 = p ? (ALIAS[p.id] || '').split(' ').concat(words(p.name)).filter(w => w.length > 2) : [];
       const sec = p && pagesKB().filter(c => c.page === faq[1].page).map(c => [words2.filter(w => c.title.toLowerCase().includes(w)).length, c]).sort((a, b) => b[0] - a[0])[0];
-      if (sec && sec[0] > 0) return { html: `<h4>${esc(sec[1].title.split('›').pop().trim())}</h4><p>${esc(sec[1].text.slice(0, 900))}${sec[1].text.length > 900 ? '…' : ''}</p>`, page: faq[1].page, part: p.id };
+      if (sec && sec[0] > 0) return { html: `<h4>${esc(sec[1].title.split('›').pop().trim())}</h4><p>${esc(sec[1].text.slice(0, 900))}${sec[1].text.length > 900 ? '…' : ''}</p>`, page: faq[1].page, part: p.id, sure: true };
       return { html: `<p>${faq[1].a}</p>`, page: faq[1].page };
     }
     if (faq && faq[0] >= 1 && (!scored.length || (faq[0] >= 2 && scored[0][0] < 4))) return { html: `<p>${faq[1].a}</p>`, page: faq[1].page };
+    if (!scored.length) { // a topic from the knowledge file ("tupperware", "serial monitor", "fire class")
+      const ws = words(q).filter(w => w.length > 2), best = docs.map(c => { const h = (c.title + ' ' + c.k).toLowerCase(); return [ws.filter(w => h.includes(w)).length, c]; }).sort((a, b) => b[0] - a[0])[0];
+      if (best && best[0] > 0) return { html: `<h4>${esc(best[1].title)}</h4><p>${esc(best[1].text.slice(0, 900))}${best[1].text.length > 900 ? '…' : ''}</p>`, part: best[1].part, sure: best[0] >= 2 };
+    }
     if (!scored.length) return { html: '<p>Hmm, that has nothing to do with wires, pumps or fire, and those are the only things I care about. Try naming a part (battery, relay, LCD, buzzer, pump, flame sensor…), a pin (“what is on GPIO 17”), or ask how to run, wire, delete or calibrate.</p>', suggest: true };
     const p = scored[0][1], step = stepFor(p.id);
     let html = `<h4>${esc(p.name)}</h4><p>${esc(p.info || '')}</p>`;
@@ -195,7 +210,7 @@ export function createAssistant(ctx) {
       html += `<ol class="conns">${step.wires.map(conn).join('')}</ol>`;
     }
     const also = scored.slice(1, 3).filter(([s]) => s >= scored[0][0] * 0.6).map(([, x]) => x);
-    return { html, step, part: p.id, also };
+    return { html, step, part: p.id, also, sure: scored[0][0] >= 3 };
   }
 
   // ---------- free AI ----------
@@ -239,6 +254,7 @@ STATE: page ${cur.page || 'bench'}; layout ${cur.layout || 'bench'}; selected pa
     finally { clearTimeout(to); }
   }
   async function askAI(q, cur, hint = '') {
+    await docsReady;
     const sys0 = system(cur) + (hint ? '\n' + hint : ''), past = history().slice(-8).map(m => ({ role: m.role, content: m.content.slice(0, 500) }));
     const fixed = sys0.length + past.reduce((s, m) => s + m.content.length, 0) + q.length + 200;
     const { notes } = notesFor(q + ' ' + past.filter(m => m.role === 'user').slice(-1).map(m => m.content).join(' '), cur, Math.max(1500, LIMIT - fixed));
@@ -381,12 +397,24 @@ STATE: page ${cur.page || 'bench'}; layout ${cur.layout || 'bench'}; selected pa
     if (busy) return;
     busy = true; form.classList.add('busy'); d.innerHTML = WAIT;
     const cur = ctx.state ? ctx.state() : {};
+    let queued = false;
     try {
       const a = await askAI(q, cur), r = controls(a.text);
       render(d, r, viaText(a.via));
       remember(turn, r, { text: a.text, via: a.via });
     } catch (e) {
       const wait = e && e.wait, r = offline || answer(q, cur);
+      // the free AI is cooling down. A confident project answer (a part, a pin, a calibration section) is shown now;
+      // anything vague ("what about tupperware", "what is that ngani") waits for the AI instead of getting a canned reply
+      if (wait && !r.sure && (turn.tries || 0) < 2) {
+        turn.tries = (turn.tries || 0) + 1; queued = true;
+        const end = Date.now() + wait + 400;
+        d.innerHTML = '<p class="askwait"><i></i><i></i><i></i> <span class="mu">The free AI is catching its breath (one answer every 45 s). Your answer comes in <b class="cd"></b> s…</span></p>';
+        const cd = d.querySelector('.cd');
+        const tick = () => { if (!d.isConnected) { busy = false; form.classList.remove('busy'); return; } const s = Math.ceil((end - Date.now()) / 1000); if (s > 0) { cd.textContent = s; setTimeout(tick, 500); } else { busy = false; retry(d, q, turn, r); } };
+        tick();
+        return;
+      }
       const acts = render(d, r, wait ? 'The free AI answers once every 45 s; this answer is from the project data.' : 'The AI could not be reached; this answer is from the project data.');
       if (!turn.html) remember(turn, r);
       const b = button(acts, '↻ Ask the AI', '', () => { b.remove(); retry(d, q, turn, r); });
@@ -395,7 +423,7 @@ STATE: page ${cur.page || 'bench'}; layout ${cur.layout || 'bench'}; selected pa
         const tick = () => { const s = Math.ceil((end - Date.now()) / 1000); if (!b.isConnected) return; if (s <= 0) { b.disabled = false; b.textContent = '↻ Ask the AI'; } else { b.textContent = `↻ Ask the AI (${s} s)`; setTimeout(tick, 1000); } };
         tick();
       }
-    } finally { busy = false; form.classList.remove('busy'); }
+    } finally { if (!queued) { busy = false; form.classList.remove('busy'); } }
   }
   // the earlier chat, shown again after a reload
   mem = mem.filter(m => m && m.q && m.html);
