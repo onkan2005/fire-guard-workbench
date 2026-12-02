@@ -1,5 +1,5 @@
-// "Our layout" page: the 2D drawing and the rewire checklist for the team's real build, in the same holes as
-// the 3D "Our build" layout. Same wires as the build guide; every end says where it goes on the real boards.
+// "Box wiring" page: the 2D drawing and the rewire checklist for the team's real control box, in the same holes as
+// the 3D "Control box" layout. Same wires as the build guide; every end says where it goes on the real boards.
 // Works on a phone: the drawing pans and pinch-zooms, rows are cards with big tap targets, sections fold.
 import { guideFor, DEFAULT_OPTIONS } from './guide.js';
 import { ourPinTargets } from './ourbuild.js';
@@ -40,7 +40,7 @@ export function createLayoutPage({ page, label, showWire }) {
   function render() {
     const st = guideFor(DEFAULT_OPTIONS), all = st.flatMap(s => s.wires);
     page.innerHTML = `
-      <div class="shoptop lytop"><div class="lyh"><h1>Our layout</h1><small>Same pins and wires as the Build guide, in your real holes. Matches the 3D <b>Our build</b>.</small></div>
+      <div class="shoptop lytop"><div class="lyh"><h1>Box wiring</h1><small>Same pins and wires as the Build guide, in your real holes. Matches the 3D <b>Control box</b> layout.</small></div>
         <div class="lyprog"><b id="lyCount"></b><span class="bar" id="lyBar"><i></i></span></div>
         <div class="row lyacts"><button class="primary sm" id="lyOpen">Open in 3D</button><label class="chk"><input type="checkbox" id="lyHide" ${hideDone ? 'checked' : ''}> Hide done</label><button class="sm" id="lyClear">Clear ticks</button></div>
         <nav class="lynav"><a href="#ly2d">Drawing</a><a href="#lyNotes">How it is laid out</a><a href="#lyWires">Wires</a></nav></div>

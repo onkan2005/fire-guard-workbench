@@ -37,6 +37,7 @@ const FAQ = [
   { k: 'test tests dry check before water', a: 'The <b>Tests</b> page has the dry-test sketch and a checklist to run on the real build before adding water.', page: 'test' },
   { k: 'buy shopping price cost parts list photo', a: 'The <b>Shopping &amp; photos</b> page lists every part with prices, and lets you add photos of what you bought.', page: 'shop' },
   { k: 'criteria grade rubric requirements', a: 'The <b>Criteria</b> page checks every workshop criterion in the simulator and lets you tick them off on the real build.', page: 'crit' },
+  { k: 'box control layout real enclosure lid our build', a: '<b>Control box</b> (View → Layout on a phone) shows the real box in 3D: two breadboards with the ESP32 across the gap, LCD and RGB LEDs on the lid. The <b>Box wiring</b> page is the matching rewire checklist, hole by hole.', page: 'layout' },
   { k: 'inspect inside x-ray traces internal', a: 'Tap a board, then <b>Inspect</b> (or double-click it): the camera flies in and shows its internal connections with live voltages.' },
   { k: 'slow lag laggy smooth quality performance phone', a: 'Set <b>Quality</b> to <b>Low</b> (View on a phone): fewer pixels, no shadows and 30 fps. Auto already picks Low on most phones.' },
 ];
