@@ -73,7 +73,7 @@ function save() {
 }
 
 // ---------- Bench layout / Assembled ----------
-const mounted = p => layout !== 'bench'; // in Assembled / Our build everything is installed (sensors in the house, the rest in the box)
+const mounted = p => layout !== 'bench'; // in Assembled / Control box everything is installed (sensors in the house, the rest in the box)
 function poseFor(p, mode) {
   if (mode === 'ours' && OUR_POSE[p.id]) { const a = OUR_POSE[p.id]; return { pos: new THREE.Vector3(...a.pos), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(...a.rot)) }; }
   if (mode !== 'bench' && p.def.assembled) { const a = p.def.assembled; return { pos: new THREE.Vector3(...a.pos), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(...a.rot)) }; }
@@ -102,7 +102,7 @@ function finishLayout() {
   buildTies(); if (layout === 'ours') ties.visible = false; wires.refreshAll();
 }
 
-// ---------- Our build: the team's real box (two breadboards, ESP32 across the gap, LCD + LEDs on the lid) ----------
+// ---------- Control box layout: the team's real box (two breadboards, ESP32 across the gap, LCD + LEDs on the lid) ----------
 // The connections never change: the rail strips and the ESP32 pins just get their real breadboard holes.
 let ours = null, ourTargets = null;
 const noRay = () => { };
@@ -285,8 +285,12 @@ function stepLayout(dt) {
     p.group.position.lerpVectors(from.pos, to.pos, e);
     p.group.position.y += Math.sin(Math.PI * e) * 60; // lift up and over while travelling
     p.group.quaternion.slerpQuaternions(from.quat, to.quat, e);
-    p.group.updateMatrixWorld(true); wires.refreshPart(p.id);
+    p.group.updateMatrixWorld(true);
   }
+  // wires follow the boards as coarse draft tubes, each rebuilt once per frame (every other frame on Low quality);
+  // finishLayout() re-routes them in full detail once everything has landed
+  layoutAnim.n = (layoutAnim.n || 0) + 1;
+  if (layoutAnim.t < 1 && (quality.tier.name !== 'low' || layoutAnim.n % 2)) wires.refreshParts(layoutAnim.ids || (layoutAnim.ids = layoutAnim.items.map(x => x.p.id)), true);
   if (layoutAnim.t >= 1) { layoutAnim = null; finishLayout(); save(); }
 }
 
@@ -673,7 +677,7 @@ function traceNet(pin) {
   tracebar.querySelectorAll('[data-follow]').forEach(b => b.onclick = () => { const part = b.dataset.follow, g = b.dataset.g; clearTrace(); selbar.style.display = 'none'; tip.style.display = 'none'; insp.open(part, g); });
   $('trClose').onclick = clearTrace;
 }
-// "Our layout" checklist → the 3D Our build layout, with one wire highlighted
+// "Box wiring" checklist → the 3D Control box layout, with one wire highlighted
 function showOurWire(a, b) {
   showPage('bench');
   if (layout !== 'ours' && !layoutAnim) { insp.close(false); clearTrace(); setLayout('ours'); }
@@ -1197,7 +1201,7 @@ document.querySelectorAll('[data-layout]').forEach(b => b.onclick = () => {
   insp.close(false); clearTrace();
   setLayout(b.dataset.layout);
   S.goto(b.dataset.layout === 'assembled' ? 'house' : b.dataset.layout === 'ours' ? 'ours' : 'bench');
-  notice(b.dataset.layout === 'ours' ? 'Our build: your real box. Two breadboards with the ESP32 across the gap (it is too wide for one), relay and battery on the left, servo shield in front, LCD and RGB LEDs on the open lid, sensors and buzzer in the house. Same pins, same wires.' : b.dataset.layout === 'assembled' ? 'Assembled: DHT22 and MQ-2 sit under drip shields on the back wall, the flame sensor looks in through a window from outside, so the sprinkler can’t wet them. Wires stay connected.' : 'Bench layout: everything laid out flat for wiring. Drag boards to rearrange.');
+  notice(b.dataset.layout === 'ours' ? 'Control box: your real box. Two breadboards with the ESP32 across the gap (it is too wide for one), relay and battery on the left, servo shield in front, LCD and RGB LEDs on the open lid, sensors and buzzer in the house. Same pins, same wires.' : b.dataset.layout === 'assembled' ? 'Assembled: DHT22 and MQ-2 sit under drip shields on the back wall, the flame sensor looks in through a window from outside, so the sprinkler can’t wet them. Wires stay connected.' : 'Bench layout: everything laid out flat for wiring. Drag boards to rearrange.');
 });
 setLayout(layout, false);
 

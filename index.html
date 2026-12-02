@@ -17,7 +17,7 @@
   </div>
   <nav class="pagesw" role="tablist" aria-label="Page">
     <button class="on" data-page="bench" role="tab" aria-selected="true" data-desc="Wire, code and simulate in 3D">3D workbench</button>
-    <button data-page="layout" role="tab" aria-selected="false" data-desc="Our real control box, wire by wire">Our layout</button>
+    <button data-page="layout" role="tab" aria-selected="false" data-desc="The real control box: drawing and rewire checklist">Box wiring</button>
     <button data-page="shop" role="tab" aria-selected="false" data-desc="What to buy, prices and part photos">Shopping &amp; photos</button>
     <button data-page="cal" role="tab" aria-selected="false" data-desc="Set up the sensors on the real build">Calibration</button>
     <button data-page="test" role="tab" aria-selected="false" data-desc="Dry tests before adding water">Tests</button>
@@ -27,7 +27,7 @@
   <div class="layoutsw" role="group" aria-label="Layout">
     <button data-layout="bench" class="on" aria-pressed="true" title="Everything laid out flat on the bench for wiring">Bench layout</button>
     <button data-layout="assembled" aria-pressed="false" title="Sensors mounted in the house like the real build">Assembled</button>
-    <button data-layout="ours" aria-pressed="false" title="Your real control box: two breadboards with the ESP32 across the gap, LCD and LEDs on the lid, buzzer in the house">Our build</button>
+    <button data-layout="ours" aria-pressed="false" title="The real control box: two breadboards with the ESP32 across the gap, LCD and LEDs on the lid, buzzer in the house">Control box</button>
     <button id="resetAll" title="Put every board and wire back to the default (your code is kept)">⟲ Reset</button>
   </div>
   <button id="lidBtn" class="lidbtn" hidden aria-pressed="false" title="Open or close the control box lid (the LCD and LEDs move with it, wires stay plugged in)">Open lid</button>
@@ -120,7 +120,7 @@
   </aside>
 </main>
 <nav class="mnav" id="mnav" aria-label="Workbench"><button data-sheet="guide" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z M8 9h8 M8 13h8 M8 17h5"/></svg><span>Guide</span></button><button data-sheet="sim" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 0 1.5.8 2.5 1.8 2.5 0-3-.8-5 .7-7.5z"/></svg><span>Simulate</span></button><button data-sheet="code" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5 M15 7l5 5-5 5"/></svg><span>Code</span></button><button data-sheet="view" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"/></svg><span>View</span></button><button data-sheet="ask" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.4 M12 15h.01"/></svg><span>Ask</span></button></nav>
-<main class="shoppage lypage" id="layoutPage" hidden aria-label="Our layout"></main>
+<main class="shoppage lypage" id="layoutPage" hidden aria-label="Box wiring"></main>
 <main class="shoppage" id="shopPage" hidden aria-label="Shopping and photos"></main>
 <main class="shoppage calpage" id="calPage" hidden aria-label="Calibration"></main>
 <main class="shoppage testpage" id="testPage" hidden aria-label="Tests"></main>

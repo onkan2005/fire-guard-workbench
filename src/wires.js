@@ -66,13 +66,16 @@ export class WireLayer {
     this.items.set(w.id, it); this.refresh(it);
     return it;
   }
-  refresh(it) {
+  // draft: a coarse tube while boards are flying to a new layout (rebuilt in full detail once they land)
+  refresh(it, draft = false) {
     const a = this.end(it.w.a), b = this.end(it.w.b);
     it.tube.geometry.dispose();
     // a router (set in Assembled layout) can send long wires along a cable harness instead of a free arc
     const pts = this.router ? this.router(it.w, a, b, it.seed) : null;
-    if (pts) { const c = filletPath(pts, 3.5); it.tube.geometry = new THREE.TubeGeometry(c, Math.min(600, Math.ceil(c.getLength() / 2.5)), 0.85, 8); }
-    else it.tube.geometry = new THREE.TubeGeometry(this.curve(a, b, it.seed), quality.tier.wireSeg[0], 0.85, quality.tier.wireSeg[1]);
+    const [seg, rad] = draft ? [14, 4] : quality.tier.wireSeg;
+    // routed wires: one ring every ~4 mm (2.5 before) is still smooth after filleting, at ~40 % fewer triangles
+    if (pts) { const c = filletPath(pts, 3.5), per = quality.tier.name === 'low' ? 6 : 4; it.tube.geometry = new THREE.TubeGeometry(c, draft ? 24 : Math.min(360, Math.ceil(c.getLength() / per)), 0.85, draft ? 4 : rad); }
+    else it.tube.geometry = new THREE.TubeGeometry(this.curve(a, b, it.seed), seg, 0.85, rad);
     it.curve = it.tube.geometry.parameters.path;
     [a, b].forEach((e, i) => {
       const m = it.ends[i];
@@ -84,6 +87,11 @@ export class WireLayer {
   recolor(id, color) { const it = this.items.get(id); if (!it) return; it.w.color = color; it.material.color.set(color); it.color.set(color); }
   refreshAll() { for (const it of this.items.values()) this.refresh(it); }
   refreshPart(partId) { for (const it of this.items.values()) if (it.w.a.startsWith(partId + '.') || it.w.b.startsWith(partId + '.')) this.refresh(it); }
+  // every wire touching any of these parts, each rebuilt once (a wire between two moving boards used to be rebuilt twice)
+  refreshParts(ids, draft = false) {
+    const pre = [...ids].map(id => id + '.');
+    for (const it of this.items.values()) if (pre.some(p => it.w.a.startsWith(p) || it.w.b.startsWith(p))) this.refresh(it, draft);
+  }
   remove(id) { const it = this.items.get(id); if (!it) return; this.group.remove(it.g); it.tube.geometry.dispose(); it.material.dispose(); this.items.delete(id); if (this.selected === id) this.selected = null; }
   clear() { for (const id of [...this.items.keys()]) this.remove(id); }
   select(id) { this.selected = id; }
