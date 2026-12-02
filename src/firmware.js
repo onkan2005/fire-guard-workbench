@@ -97,9 +97,9 @@ const unsigned long SETTLE_MS      = 5000;    // after spraying, wet sensors get
 const unsigned long AFTER_MS       = 30000;   // "after the fire" temperature: 30 s after the spraying ends
 const unsigned long REFILL_MAX_MS  = 90000;   // a refill that takes longer has no water to pump: stop
 const unsigned long REFILL_WAIT_MS = 60000;   // ... and wait this long before trying again
-// Tank measured with a ruler: sensor tip (mesh face) 15.0 cm above the inside floor (measured 14.8-15.2), tank 13.3 cm tall, full = 11.5 cm of water.
-const float TANK_EMPTY_CM = 15.0; // sensor to the tank floor (tank empty)
-const float TANK_FULL_CM  = 3.5;  // sensor to the water when full: 15.0 - 11.5. Already calibrated, no need to type empty / full
+// Tank measured with a ruler: sensor tip (mesh face) 14.3 cm above the inside floor, tank 13.3 cm tall, full = 10.5 cm of water.
+const float TANK_EMPTY_CM = 14.3; // sensor to the tank floor (tank empty)
+const float TANK_FULL_CM  = 3.8;  // sensor to the water when full: 14.3 - 10.5. Already calibrated, no need to type empty / full
 const float AIR_TEMP_C    = 28.0; // room temperature, for the speed of sound (348 m/s at 28 C)
 
 DHT dht(DHT_PIN, DHT22);
@@ -277,10 +277,34 @@ float readDistanceCm() {
   return echoUs * cmPerUs / 2;          // there and back
 }
 
-// Water is high = distance is small.
+// The middle value of n readings (sorts a copy). In a narrow tank some echoes bounce off the bottle wall, the pump's
+// tube or its wire and come back too early (= "fuller" than it is); the middle value ignores them as long as most
+// readings see the water.
+float medianOf(float v[], int n) {
+  float s[11];
+  for (int i = 0; i < n; i++) s[i] = v[i];
+  for (int i = 1; i < n; i++) {
+    float x = s[i];
+    int j = i - 1;
+    while (j >= 0 && s[j] > x) { s[j + 1] = s[j]; j--; }
+    s[j + 1] = x;
+  }
+  int mid = n / 2;
+  return s[mid];
+}
+
+// Water is high = distance is small. 5 quick readings (about 50 ms), the level is their middle value.
 int readTankPercent() {
-  float d = readDistanceCm();
-  if (d < 0) return tankPct;            // no echo: keep the last reading
+  float v[5];
+  int n = 0;
+  for (int i = 0; i < 5; i++) {
+    float d = readDistanceCm();
+    // no echo, or farther than the floor (an echo that bounced around): skip it
+    if (d > 0 && d < tankEmptyCm + 3) { v[n] = d; n++; }
+    delay(10);
+  }
+  if (n == 0) return tankPct;           // no good echo: keep the last reading
+  float d = medianOf(v, n);
   lastDistCm = d;
   float span = tankEmptyCm - tankFullCm;
   if (span < 1) return tankPct;         // empty/full not calibrated sensibly
@@ -288,16 +312,18 @@ int readTankPercent() {
   return constrain((int)pct, 0, 100);
 }
 
-// Average 10 readings so one stray echo can't spoil the calibration.
-float measureCm() {
-  float cmSum = 0;
+// The middle of 9 readings so a stray echo can't spoil the calibration. show = print every reading (for "dist").
+float measureCm(bool show) {
+  float v[9];
   int n = 0;
-  for (int i = 0; i < 10; i++) {
+  for (int i = 0; i < 9; i++) {
     float d = readDistanceCm();
-    if (d > 0) { cmSum += d; n++; }
-    delay(60);
+    if (show) Serial.printf(" %.1f", d);
+    if (d > 0) { v[n] = d; n++; }
+    delay(30);
   }
-  return n > 0 ? cmSum / n : -1;
+  if (show) Serial.println();
+  return n > 0 ? medianOf(v, n) : -1;
 }
 
 // Heat alone is a fire 8 C above the room (and at least 36 C); it ends 2 C below that again.
@@ -352,7 +378,7 @@ void handleSerial() {
     if (mq2CleanV > 1.5) Serial.println("That is high for clean air: let it warm up longer, air the room, then type clean again.");
   } else if (cmd.indexOf("empty") >= 0 || cmd.indexOf("full") >= 0) {
     bool empty = cmd.indexOf("empty") >= 0;
-    float d = measureCm();
+    float d = measureCm(false);
     if (d < 0) { Serial.println("No echo: check the HC-SR04 wiring and that it points straight down at the water."); return; }
     if (empty) { tankEmptyCm = d; prefs.putFloat("tankEmpty", d); }
     else { tankFullCm = d; prefs.putFloat("tankFull", d); }
@@ -361,7 +387,10 @@ void handleSerial() {
     if (!empty && d < 3) Serial.println("Warning: closer than 3 cm. The HC-SR04 can't measure under 2 cm; set your full mark lower.");
     if (tankEmptyCm - tankFullCm < 2) Serial.println("Warning: empty and full are less than 2 cm apart. Do empty with the tank empty and full with it full.");
   } else if (cmd.indexOf("dist") >= 0) {
-    Serial.printf("Distance to the water: %.1f cm", readDistanceCm());
+    // 11 raw readings: all about the same = good; a few much shorter = the tube, wire or wall is in the beam
+    Serial.print("Readings (cm):");
+    float d = measureCm(true);
+    Serial.printf("Distance to the water: %.1f cm (middle value)", d);
     Serial.println();
   } else if (cmd.indexOf("reset") >= 0) {
     prefs.clear();

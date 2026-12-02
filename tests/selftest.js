@@ -430,17 +430,17 @@ void loop() { delay(1000); }
       ok('Automatic cards are badged and have simulator buttons', ['us', 'mq2', 'dht'].every(id => document.querySelector(`#calPage [data-cal="${id}"] .badge.auto`) && document.querySelector(`#calPage [data-act^="${id}:"]`)));
       fg.showPage('bench');
       let r = await runCode(fg.editor.value, 2500);
-      ok('Boot prints the calibration in use', /Calibration: DHT22 offset 0\.0 C, MQ-2 clean air 0\.30 V, tank empty 15\.0 cm, full 3\.5 cm/.test(r.serial), (r.serial.match(/Calibration:[^\n]*/) || [''])[0]);
+      ok('Boot prints the calibration in use', /Calibration: DHT22 offset 0\.0 C, MQ-2 clean air 0\.30 V, tank empty 14\.3 cm, full 3\.8 cm/.test(r.serial), (r.serial.match(/Calibration:[^\n]*/) || [''])[0]);
       // no physical calibration: the measured defaults already read the real tank right
       fg.world.pumpPower = false;
       for (const [pct, name] of [[2, 'EMPTY'], [20, 'NEAR EMPTY'], [50, 'HALF'], [90, 'FULL']]) {
         fg.world.tank = pct; await sim(600);
         const m = /TANK:(\d+)% (.*)/.exec(lcd()[1]) || [];
-        ok(`Uncalibrated, ${pct}% water (${(11.5 * pct / 100).toFixed(1)} cm) reads ${name}`, near(+m[1], pct, 2) && m[2].trim() === name, lcd()[1]);
+        ok(`Uncalibrated, ${pct}% water (${(10.5 * pct / 100).toFixed(1)} cm) reads ${name}`, near(+m[1], pct, 2) && m[2].trim() === name, lcd()[1]);
       }
-      fg.world.tank = 600 / 11.5; await sim(400); await fg.serialSend('dist'); await sim(400);
-      const dm = /Distance to the water: (\d+\.\d) cm/.exec(serial().split('\n').reverse().join('\n'));
-      ok('"dist" with 6.0 cm of water prints about 9.0 cm (15.0 − 6.0)', dm && near(+dm[1], 9.0, 0.2), dm && dm[0]);
+      fg.world.tank = 600 / 10.5; await sim(400); await fg.serialSend('dist'); await sim(400);
+      const dm = /Distance to the water: (\d+\.\d) cm \(middle value\)/.exec(serial().split('\n').reverse().join('\n'));
+      ok('"dist" with 6.0 cm of water prints about 8.3 cm (14.3 − 6.0)', dm && near(+dm[1], 8.3, 0.2), dm && dm[0]);
       fg.world.pumpPower = true;
       await fg.serialSend('cal'); await sim(400);
       ok('Serial input box: "cal" is answered', serial().split('\n').filter(l => l.startsWith('Calibration:')).length >= 2);
@@ -448,9 +448,9 @@ void loop() { delay(1000); }
       fg.world.pumpPower = false; fg.world.tank = 20; await sim(400);
       await fg.serialSend('empty'); await sim(1500);
       const sv = () => fg.nvs.data.fireguard || {};
-      ok('"empty" measures and saves the distance (in flash)', near(sv().tankEmpty, 15.0 - 11.5 * 0.2, 0.3), sv().tankEmpty);
+      ok('"empty" measures and saves the distance (in flash)', near(sv().tankEmpty, 14.3 - 10.5 * 0.2, 0.3), sv().tankEmpty);
       fg.world.tank = 80; await sim(400); await fg.serialSend('full'); await sim(1500);
-      ok('"full" measures and saves the distance', near(sv().tankFull, 15.0 - 11.5 * 0.8, 0.3), sv().tankFull);
+      ok('"full" measures and saves the distance', near(sv().tankFull, 14.3 - 10.5 * 0.8, 0.3), sv().tankFull);
       ok('Reply confirms what was saved', /Saved: tank full = \d+\.\d cm/.test(serial()), (serial().match(/Saved: tank[^\n]*/g) || []).join(' | '));
       fg.world.tank = 20; await sim(800);
       ok('The calibrated empty level now reads about 0 %', /TANK:[0-2]%/.test(lcd()[1]), lcd()[1]);

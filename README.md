@@ -78,7 +78,7 @@ The side panels hide with the **‹ ›** buttons on the edges of the 3D view (o
 The **Calibration** page (top bar) lists every component in your build that needs calibrating or adjusting.
 
 - **Automatic** (the firmware calibrates itself from a Serial Monitor command, 115200 baud, line ending Newline, and saves it in the ESP32's flash with the Preferences library, so it survives power-off and new uploads):
-  - **HC-SR04**: already calibrated from the real tank's measurements. The tank is 13.3 cm tall, full is 11.5 cm of water, and the sensor tip (the mesh face of the silver cylinders, not the board) is 15.0 cm above the inside floor of the tank (measured 14.8–15.2 cm), so the sketch has `TANK_EMPTY_CM = 15.0` and `TANK_FULL_CM = 3.5`, with the speed of sound at 28 °C (`AIR_TEMP_C`). The simulator's tank uses the same sizes. Levels: 0–5 % EMPTY (red), 6–34 % almost empty (orange, LCD `NEAR EMPTY`), 35–79 % HALF (blue), 80–100 % FULL (green). On the real build, mount the sensor tips 15.0 cm above the inside floor and check once with `dist` (it should print 15.0 minus the water depth). Only if that is more than 1 cm off: `empty` with the tank empty, `full` with it filled to your full mark (unplug the battery’s red lead from the 6V+ row first).
+  - **HC-SR04**: already calibrated from the real tank's measurements. The tank is 13.3 cm tall, full is 10.5 cm of water, and the sensor tip (the mesh face of the silver cylinders, not the board) is 14.3 cm above the inside floor of the tank, so the sketch has `TANK_EMPTY_CM = 14.3` and `TANK_FULL_CM = 3.8`, with the speed of sound at 28 °C (`AIR_TEMP_C`). The simulator's tank uses the same sizes. Levels: 0–5 % EMPTY (red), 6–34 % almost empty (orange, LCD `NEAR EMPTY`), 35–79 % HALF (blue), 80–100 % FULL (green). On the real build, mount the sensor tips 14.3 cm above the inside floor and check once with `dist` (it prints 9 raw readings and their middle value, which should be 14.3 minus the water depth). The tank is narrow, so the beam fills it: keep the pump against the wall away from under the sensor and tape its tube and wire flat to the wall, or their echoes read as "fuller" (an empty tank reading 25–30 % is the top of the pump). The sketch uses the middle value of 5 quick readings, so an odd stray echo no longer flips the level. Only if that is more than 1 cm off: `empty` with the tank empty, `full` with it filled to your full mark (unplug the battery’s red lead from the 6V+ row first).
   - **MQ-2**: `clean` in clean air after warm-up: that reading becomes 0 ppm.
   - **DHT22** (optional): `temp 29.5` with a trusted thermometer's reading saves an offset.
   - `cal` shows the saved values, `reset` goes back to the defaults in the code.
@@ -135,8 +135,8 @@ record it again, open the workbench with the Browser visible and run, in the con
 
 ## The tank and the water volume
 
-The tank is a Nature Spring 1 L bottle cut at 13.3 cm: about 7.8 cm wide inside, so 11.5 cm of water is about
-**520 mL** (`TANK_FULL_ML`; check it once with a measuring cup). The sprinkler pump moves about 25 mL/s
+The tank is a Nature Spring 1 L bottle cut at 13.3 cm, filled to 10.5 cm of water (about
+**520 mL** `TANK_FULL_ML`; check it once with a measuring cup). The sprinkler pump moves about 25 mL/s
 (`PUMP_ML_PER_S`: run it 10 s into a measuring cup and divide by 10). Each fire class sprays its own volume
 (`SPRAY_ML`): LOW 30, MODERATE 60, HIGH 90, VERY HIGH 120, EXTREME 150 mL, and another volume follows while the fire
 is still there. The LCD shows the tank in % and mL.
