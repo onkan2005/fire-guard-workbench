@@ -513,3 +513,52 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 /* lid button (Our build only) */
 .lidbtn.on{background:var(--brand-soft);border-color:rgba(255,106,61,.45);color:#ffb594}
 @media (max-width:700px){header.top .tools .lidbtn{width:100%;padding:10px}}
+
+/* =====================================================================
+   Phones: clearer app shell (page menu, visible run state, labels, bigger tap targets) and lighter effects
+   ===================================================================== */
+.mstatus,.mhint{display:none}
+@media (max-width:700px){
+  /* page switcher: shows the current page; tap for the list of all pages */
+  .pagesw{position:relative;overflow:visible!important;flex:1;min-width:0}
+  .pagesw:not(.open) button:not(.on){display:none}
+  .pagesw:not(.open) button.on{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pagesw:not(.open) button.on::after{content:"Pages ▾";flex:none;font-size:11px;font-weight:600;color:var(--mu);background:#0c1117;border:1px solid var(--ln);border-radius:6px;padding:2px 6px}
+  .pagesw.open{position:absolute;left:8px;right:8px;top:6px;z-index:70;flex-direction:column;align-items:stretch;padding:6px;gap:4px;background:#10161d;border-color:var(--ln2);box-shadow:0 18px 48px #000c}
+  .pagesw.open button{text-align:left;padding:11px 14px;font-size:15px;white-space:normal}
+  .pagesw.open button::after{content:attr(data-desc);display:block;font-size:12px;font-weight:400;color:var(--mu);margin-top:2px}
+  .pagesw.open button.on::after{color:#ffcdb6}
+  /* run state stays visible on the 3D view; the run button says what it does */
+  .mstatus{display:inline-flex;position:absolute;top:8px;right:8px;z-index:6;pointer-events:none}
+  .mfab{width:auto;min-width:96px;height:50px;padding:0 18px;border-radius:25px;font-size:16px;font-weight:700;gap:6px}
+  /* first-visit tips */
+  .mhint:not([hidden]){display:flex;position:absolute;left:8px;right:8px;top:48px;z-index:6;gap:8px;align-items:flex-start;font-size:13px;line-height:1.4;color:#d6e1ea;background:#10161dee;border:1px solid var(--ln2);border-radius:12px;padding:10px 10px 10px 12px}
+  .mhint button{flex:none;width:32px;height:32px;padding:0;border-radius:8px}
+  .stage.inspecting .mhint,.stage.inspecting .mstatus{display:none}
+  /* View sheet: name the Speed and Quality menus */
+  header.top .tools .run .sr{position:static;width:auto;height:auto;overflow:visible;clip:auto;font-size:12px;color:var(--mu);align-self:center}
+  header.top .tools .run select{min-width:76px}
+  header.top .tools .run #status{display:none} /* shown on the 3D view instead */
+  /* tap targets: at least ~36 px */
+  button.sm,.lyzoom button,.selbar button,.tracebar button{min-height:36px;min-width:36px}
+  .selbar button[data-col]{min-height:30px;min-width:30px}
+  input[type=checkbox]{min-width:22px;min-height:22px}
+  select{min-height:36px}
+  /* old phones: blurred glass panels are expensive to draw, use solid ones */
+  .hud,.ledpanel,.hint,.tracebar,.selbar,.inspector,.tip,.swapmenu,.lysheet,.mnav{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .ledpanel,.tracebar,.selbar,.inspector,.tip,.swapmenu,.lysheet{background:#10161df2!important}
+  .mnav{background:#0c1117!important}
+}
+@media (max-width:700px){
+  header.top .tools>[hidden]{display:none!important} /* e.g. "Open lid" only belongs to Our build */
+  header.top .tools .run #rec,header.top .tools .run #shot{flex:1 1 40%}
+}
+@media (max-width:700px){
+  .ledpanel.closed ul{align-items:center;min-height:22px}
+  .ledpanel.closed ul::before{content:"LEDs";font-size:11px;font-weight:700;color:var(--mu);margin-right:2px} /* the dots alone looked like part of the 3D scene */
+}
+@media (max-width:700px){
+  /* inspector: a card in the lower half so the X-ray view of the board stays visible above it */
+  .inspector{top:auto!important;bottom:72px;max-height:46%!important}
+  .stage.inspecting .selbar{display:none!important}
+}

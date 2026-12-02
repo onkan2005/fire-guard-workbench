@@ -397,6 +397,7 @@ function setStatus() {
   const el = $('status'), cls = 'pill ' + (rt.state === 'running' ? 'running' : rt.state === 'error' ? 'error' : '');
   const txt = rt.state === 'running' ? 'Running ' + clock(rt.vt) : rt.state === 'error' ? 'Crashed' : 'Stopped';
   if (el.className !== cls) el.className = cls; if (el.textContent !== txt) el.textContent = txt; // untouched DOM = no style/layout work
+  const ms = $('mStatus'); if (ms.className !== cls + ' mstatus') ms.className = cls + ' mstatus'; if (ms.textContent !== txt) ms.textContent = txt; // the phone's copy on the 3D view
 }
 const clock = ms => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 $('run').onclick = run;
@@ -984,11 +985,25 @@ narrow.addEventListener('change', fitSmall); phone.addEventListener('change', fi
   narrow.addEventListener('change', () => { if (!narrow.matches) setSheet(''); });
   // closing the sheet when another page opens
   document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => { if (document.body.dataset.sheet) setSheet(''); }));
+  // page switcher: on phones the tab strip is too wide, so it folds to the current page; tap it for the list
+  const psw = document.querySelector('.pagesw');
+  const closePsw = () => { psw.classList.remove('open'); };
+  psw.addEventListener('click', e => {
+    if (!narrow.matches || !e.target.closest('[data-page]')) return;
+    if (!psw.classList.contains('open')) { e.stopImmediatePropagation(); e.preventDefault(); psw.classList.add('open'); if (document.body.dataset.sheet) setSheet(''); return; }
+    closePsw(); // a page button: its own handler opens the page
+  }, true);
+  addEventListener('pointerdown', e => { if (psw.classList.contains('open') && !psw.contains(e.target)) closePsw(); }, true);
+  addEventListener('keydown', e => { if (e.key === 'Escape') closePsw(); });
+  narrow.addEventListener('change', closePsw);
+  // first-visit tips on phones (the desktop hint doesn't fit)
+  try { $('mhint').hidden = !!localStorage.getItem('fireguard-mhint'); } catch { $('mhint').hidden = false; }
+  $('mhintX').onclick = () => { $('mhint').hidden = true; try { localStorage.setItem('fireguard-mhint', '1'); } catch { } };
   // the folded LED panel is a row of dots on phones: tap it to see the names
   $('ledpanel').addEventListener('click', e => { if (narrow.matches && $('ledpanel').classList.contains('closed') && !e.target.closest('#lpToggle')) $('lpToggle').click(); });
   const fab = $('mRun');
   fab.onclick = () => (rt.state === 'running' ? $('stop') : $('run')).click();
-  new MutationObserver(() => { const on = $('status').classList.contains('running'); fab.textContent = on ? '■' : '▶'; fab.classList.toggle('running', on); fab.setAttribute('aria-label', on ? 'Stop the sketch' : 'Upload and run the sketch'); }).observe($('status'), { attributes: true, childList: true });
+  new MutationObserver(() => { const on = $('status').classList.contains('running'); fab.textContent = on ? '■ Stop' : '▶ Run'; fab.classList.toggle('running', on); fab.setAttribute('aria-label', on ? 'Stop the sketch' : 'Upload and run the sketch'); }).observe($('status'), { attributes: true, childList: true });
 }
 $('hudToggle').onclick = () => { const c = $('hud').classList.toggle('closed'); $('hudToggle').setAttribute('aria-expanded', !c); $('hudToggle').textContent = c ? 'Controls ▸' : 'Controls ▾'; };
 renderLedPanel();
