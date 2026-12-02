@@ -2,6 +2,7 @@
 // "Got it" ticks, notes, totals, print, CSV and a self-contained HTML export with photos.
 // Photos live in IndexedDB (this browser only).
 import { bomFor, CATEGORIES, SAFETY, CHIPS } from './bom.js';
+import { isTouchpad, px as wpx, zoomFactor } from './wheel.js';
 
 const GOT_KEY = 'fireguard-checklist-v1', NOTE_KEY = 'fireguard-notes-v1';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -112,7 +113,15 @@ export function createShop({ getOptions, optionLabel, partCards, onFindPart, dow
     z = 1; px = py = 0; apply(); viewer.hidden = false; viewer.querySelector('[data-close]').focus();
   }
   viewer.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.close !== undefined) viewer.hidden = true; else if (b.dataset.z === '0') { z = 1; px = py = 0; apply(); } else { z = Math.max(1, Math.min(8, z * +b.dataset.z)); apply(); } });
-  viewer.addEventListener('wheel', e => { e.preventDefault(); z = Math.max(1, Math.min(8, z * (e.deltaY < 0 ? 1.15 : 0.87))); apply(); }, { passive: false });
+  // mouse wheel / pinch zoom smoothly; a touchpad two-finger swipe moves a zoomed photo
+  viewer.addEventListener('wheel', e => {
+    e.preventDefault(); const pad = isTouchpad(e);
+    if (pad && !e.ctrlKey && !e.metaKey) { if (z > 1) { px -= wpx(e, e.deltaX); py -= wpx(e, e.deltaY); apply(); } return; }
+    z = Math.max(1, Math.min(8, z * zoomFactor(e, pad))); if (z === 1) px = py = 0; apply();
+  }, { passive: false });
+  let g0 = 1; // Safari pinch
+  viewer.addEventListener('gesturestart', e => { e.preventDefault(); g0 = 1; });
+  viewer.addEventListener('gesturechange', e => { e.preventDefault(); z = Math.max(1, Math.min(8, z * e.scale / g0)); g0 = e.scale; apply(); });
   viewer.addEventListener('dblclick', () => { z = z > 1 ? 1 : 2.5; px = py = 0; apply(); });
   let dragP = null;
   viewer.addEventListener('pointerdown', e => { if (e.target.tagName === 'IMG') { dragP = { x: e.clientX - px, y: e.clientY - py }; e.target.setPointerCapture(e.pointerId); } });
