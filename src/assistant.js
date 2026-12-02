@@ -155,6 +155,15 @@ export function createAssistant(ctx) {
   // ---------- offline answers (no internet / AI busy) ----------
   function answer(q, cur = ctx.state ? ctx.state() : {}) {
     const t = q.toLowerCase();
+    // off-topic about the people behind it: a grumpy little joke, then back to the build
+    if (/\b(who|whose)\b.*\b(own|owns|owner|made|make|created|create|built|build|wrote|coded|code|developer|author|behind)\b|\bwho are you\b|\bare you (an? )?(ai|bot|human|chatgpt|claude)\b/.test(t) && !partScores(q).length) {
+      const quips = [
+        'I don’t know, it was vibe coded by someone for their project and I just got dragged in here to answer your questions. Please stick to the project or I’m just gonna start beeping like the buzzer on GPIO19.',
+        'No idea. Somebody vibe coded this for their project and left me here guarding the wires. Ask me about the build, or I’ll set off the sprinkler. Just kidding. Mostly.',
+        'Who am I? A very tired helper living inside an ESP32 simulator. Ask me something about the project before I overheat like the DHT22 in a fire test.',
+      ];
+      return { html: `<p>${esc(quips[Math.floor(Math.random() * quips.length)])}</p><p class="mu">Try one of these instead:</p>`, suggest: true, quip: true };
+    }
     // "what is on GPIO 17" / "pin 17"
     const g = /(?:gpio|pin|io)\s*(\d{1,2})\b/.exec(t);
     if (g) {
@@ -175,7 +184,7 @@ export function createAssistant(ctx) {
       return { html: `<p>${faq[1].a}</p>`, page: faq[1].page };
     }
     if (faq && faq[0] >= 1 && (!scored.length || (faq[0] >= 2 && scored[0][0] < 4))) return { html: `<p>${faq[1].a}</p>`, page: faq[1].page };
-    if (!scored.length) return { html: '<p>I could not match that to a part or a step of the build. Try naming a part (battery, relay, LCD, buzzer, pump, flame sensor…), a pin (“what is on GPIO 17”), or ask how to run, wire, delete or calibrate.</p>', suggest: true };
+    if (!scored.length) return { html: '<p>Hmm, that has nothing to do with wires, pumps or fire, and those are the only things I care about. Try naming a part (battery, relay, LCD, buzzer, pump, flame sensor…), a pin (“what is on GPIO 17”), or ask how to run, wire, delete or calibrate.</p>', suggest: true };
     const p = scored[0][1], step = stepFor(p.id);
     let html = `<h4>${esc(p.name)}</h4><p>${esc(p.info || '')}</p>`;
     if (step) {
@@ -195,6 +204,7 @@ export function createAssistant(ctx) {
     const ids = ctx.parts().map(p => `${p.id} (${p.short})`).join(', ');
     return `You are the helper inside "Fire Guard Workbench", a web app for a school workshop project: an ESP32 fire guard with a DHT22, an MQ-2 gas sensor, an IR flame sensor, an HC-SR04 tank level sensor, a 2-channel relay switching a sprinkler pump and a refill pump from a 4xAAA 6 V pack, a 20x4 I2C LCD, a PCA9685 driving RGB LEDs and an active buzzer. The app shows the build in 3D, simulates it, and has pages: 3D workbench, Box wiring, Shopping & photos, Calibration, Tests, Criteria.
 Answer using the PROJECT NOTES; they are the truth for pins, wiring and values of this build. Never invent pins or values; if the notes do not cover something, say so in one sentence and give short general advice. "This", "it" or "that" usually means the selected part in STATE.
+Personality: helpful and clear about the project, but a little grumpy and funny about anything else. If the question is off-topic or about things the notes cannot know (who owns or made the project, who you are, school gossip, homework for other subjects, random trivia), reply in one or two short, playful, mock-irritated sentences, then pull them back to the project with a concrete suggestion. Example for "who owns this project": "I don't know, it was vibe coded by someone for their project and I just got dragged in here to answer your questions. Please stick to the project or I'm just gonna start beeping like the buzzer on GPIO19. Ask me how to wire the relay instead." Vary the wording, keep it friendly (never insulting or rude), and never refuse real project questions.
 Be brief and practical: at most about 150 words, short bullets or numbered steps, plain Markdown (no tables, no headings bigger than ###). Reply in the user's language.
 After the answer you may add control lines, each on its own line:
 DEMO: <part id>  - when the user wants to see or do the wiring of a part (the app then animates each connection in 3D)
@@ -259,6 +269,8 @@ STATE: page ${cur.page || 'bench'}; layout ${cur.layout || 'bench'}; selected pa
     if (!offlineOnly) add('me', esc(q));
     const cur = ctx.state ? ctx.state() : {};
     const d = add('bot', '<p class="askwait"><i></i><i></i><i></i> <span class="mu">Thinking…</span></p>');
+    const quick = answer(q, cur);
+    if (quick.quip) { setTimeout(() => render(d, quick), 500); return; } // "who owns this": no need to bother the AI
     if (offlineOnly || !navigator.onLine) { render(d, answer(q, cur), offlineOnly ? '' : 'offline answer (no internet)'); return; }
     busy = true; form.classList.add('busy');
     try {
