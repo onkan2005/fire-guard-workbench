@@ -27,7 +27,7 @@ Keywords: logic code sketch detect detection fire class threshold heat flame dec
 A FIRE needs a flame or heat. FLAME: the flame sensor's DO goes LOW. With the pumps off, a short LOW blink counts (a
 lighter makes it blink) in at least 2 of the last four 0.25 s windows. With a pump running, pump noise gives short
 LOW spikes, so a window must be LOW at least 30 % of the time. HEAT: the DHT22 reads 38 °C or more, so a hot room
-(33-35 °C) is not a fire. Only one pump runs at a time (the refill waits while the sprinkler sprays). The LCD shows "FIRE" for a flame and "HOT" for heat only.
+(33-35 °C) is not a fire. The refill pump also runs during a fire, so the tank is topped up while the sprinkler sprays. The LCD shows "FIRE" for a flame and "HOT" for heat only.
 Fire classes by temperature: LOW below 45 °C (green), MODERATE from 45 °C (blue), HIGH from 55 °C (yellow), VERY HIGH
 from 65 °C (orange), EXTREME from 75 °C (red). Water sprayed per class: 30, 60, 90, 120, 150 mL. While the fire is
 still there the next volume follows straight away, so the pump keeps running until it is out. Wet sensors get 5 s

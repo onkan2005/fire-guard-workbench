@@ -10,7 +10,7 @@ export function buildSketch() {
 //
 // FIRE = the flame sensor sees a flame, or the DHT22 reads 38 C or more.
 // Sprinkler: sprays SPRAY_ML for the fire class, again and again while the fire lasts.
-// Refill: starts at 30 %, stops at 95 %. Only one pump runs at a time (less load on the power supply).
+// Refill: starts at 30 %, stops at 95 %, also while the sprinkler sprays.
 // Serial Monitor (115200, "Newline"): clean, temp 29.5, empty, full, dist, cal, reset.
 #include <Wire.h>
 #define private public   // lets setup() shorten the DHT library's time-out (see dht._maxcycles)
@@ -288,7 +288,7 @@ void setup() {
   pwm.setPWMFreq(1000);
   for (int ch = 0; ch < 15; ch++) { ledNow[ch] = 0; setChannel(ch, 0); }
 
-  // "Fire Guard ready" in the Serial Monitor while it was already running = the ESP32 restarted (power dip)
+  // "Fire Guard ready" in the Serial Monitor while it was already running = the ESP32 restarted
   Serial.println("Fire Guard ready");
   printCalibration();
 }
@@ -393,7 +393,7 @@ void loop() {
     Serial.printf("FIRE REPORT: before %.1f C, during (peak) %.1f C, after %.1f C, class %d, water %d mL\n", tBefore, tPeak, tAfter, fireMaxClass, (int)fireMl);
   }
 
-  // ---- refill: 30 % -> 95 %; it waits while the sprinkler runs ----
+  // ---- refill: 30 % -> 95 %, also during a fire ----
   if (!refill && tankPct <= REFILL_START && now >= refillBlockedUntil) {
     refill = true; refillStart = now; refillBestPct = tankPct; fullHits = 0;
     Serial.printf("REFILL: ON at %d%%\n", tankPct);
@@ -410,9 +410,9 @@ void loop() {
     }
   }
 
-  // one pump at a time: two pumps starting together pull the battery down and can restart the ESP32
+  // both pumps may run together: the refill keeps the tank up while the sprinkler sprays
   setRelay(0, sprinkler);
-  setRelay(1, refill && !sprinkler);
+  setRelay(1, refill);
 
   // fire class shown doesn't drop while spraying and while the sensors are wet
   bool settling = sprinkler || (sprayEnd > 0 && now - sprayEnd < SETTLE_MS);
@@ -473,6 +473,6 @@ export const DEFAULT_SKETCH = buildSketch();
 
 // Fingerprints of every earlier default sketch (all build options). A saved copy that matches one was never
 // edited, so on load it is upgraded to the current default firmware.
-const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7']);
+const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7', 'abd3e805']);
 export const sketchHash = s => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; } return x.toString(16).padStart(8, '0'); };
 export const isOldDefault = code => OLD_DEFAULTS.has(sketchHash(code));

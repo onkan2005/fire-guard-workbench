@@ -131,8 +131,7 @@ record it again, open the workbench with the Browser visible and run, in the con
 - The LCD says why: `FIRE` = flame, `HOT` = heat only. Top right `F..%` = how much of the last 0.25 s the flame
   sensor said "flame" (0% with no fire); if not, turn its blue knob down until its LED is off and shade it from
   sunlight, lamps and the red LEDs.
-- Only one pump runs at a time: the refill waits while the sprinkler sprays, so two pumps never pull the battery down
-  together.
+- The refill pump also runs during a fire, so the tank is topped up while the sprinkler sprays.
 
 ## The tank and the water volume
 
