@@ -33,7 +33,7 @@ export const GROUPS = [
   ]],
   ['Refill pump and water tank', [
     ['R1', 'A motor turns the refill pump ON and OFF to refill the water tank', 'Tank ≤ 30 % → relay K2 → refill pump, OFF at 95 %.', true],
-    ['R2', 'Tank level: empty (red), almost empty (orange), half empty (blue), full (green)', 'Tank LED: ≤ 5 % red, < 35 % orange, < 80 % blue, else green. (Page 11 of the brief says yellow for almost empty; page 8 says orange, which is used.)', true],
+    ['R2', 'Tank level: empty (red), almost empty (orange), half empty (blue), full (green)', 'Tank LED: ≤ 5 % red, < 35 % orange, < 65 % blue, else green. (Page 11 of the brief says yellow for almost empty; page 8 says orange, which is used.)', true],
     ['R3', 'Level while refilling: one third (red), two thirds (blue), full (green)', 'Refill LED while refilling: < 33 % red, < 66 % blue, else green.', true],
   ]],
   ['LCD module', [

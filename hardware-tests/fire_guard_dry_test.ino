@@ -602,7 +602,7 @@ void loop() {
   setRGB(RGB_SPR, sprinkler ? GREEN : BLUE);
   if (!refill) setRGB(RGB_REF, OFF);
   else setRGB(RGB_REF, tankPct < 33 ? RED : tankPct < 66 ? BLUE : GREEN);
-  setRGB(RGB_TANK, tankPct <= 5 ? RED : tankPct < 35 ? ORANGE : tankPct < 80 ? BLUE : GREEN);
+  setRGB(RGB_TANK, tankPct <= 5 ? RED : tankPct < 35 ? ORANGE : tankPct < 65 ? BLUE : GREEN);
   if (cls == 0) setRGB(RGB_FIRE, OFF);
   else if (cls == 1) setRGB(RGB_FIRE, GREEN);
   else if (cls == 2) setRGB(RGB_FIRE, BLUE);
@@ -618,7 +618,7 @@ void loop() {
 
   // ---- LCD ----
   String classNames[] = {"NONE", "LOW", "MODERATE", "HIGH", "VERY HIGH", "EXTREME"};
-  String tankName = tankPct <= 5 ? "EMPTY" : tankPct < 35 ? "NEAR EMPTY" : tankPct < 80 ? "HALF" : "FULL";
+  String tankName = tankPct <= 5 ? "EMPTY" : tankPct < 35 ? "NEAR EMPTY" : tankPct < 65 ? "HALF" : "FULL";
   int fp = flamePct > 99 ? 99 : flamePct;
   lcdLine(0, String("SPR:") + (sprinkler ? "ON " : "OFF") + " REF:" + (refill ? "ON " : "OFF") + " F" + String(fp) + "%");
   lcdLine(1, "TANK:" + String(tankPct) + "% " + tankName + (fakeTank ? "*" : ""));
