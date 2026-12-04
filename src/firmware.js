@@ -13,7 +13,9 @@ export function buildSketch() {
 // Refill: starts at 30 %, stops at 95 %. Only one pump runs at a time (less load on the power supply).
 // Serial Monitor (115200, "Newline"): clean, temp 29.5, empty, full, dist, cal, reset.
 #include <Wire.h>
+#define private public   // lets setup() shorten the DHT library's time-out (see dht._maxcycles)
 #include <DHT.h>
+#undef private
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>
 #include <Adafruit_PWMServoDriver.h>
@@ -272,6 +274,10 @@ void setup() {
   tankFullCm = prefs.getFloat("tankFull", TANK_FULL_CM);
 
   dht.begin();
+  // Pump noise can stop the DHT22 answering. The library then waits about 0.3 s with interrupts off and the ESP32
+  // crashes and restarts ("Guru Meditation Error: Interrupt wdt timeout"). 10000 loops = about 10 ms: the read just
+  // fails (NaN) and the last good temperature is kept.
+  dht._maxcycles = 10000;
   Wire.begin(21, 22);
   Wire.setClock(50000);           // slow I2C is less upset by pump noise
   lcd.init();
@@ -467,6 +473,6 @@ export const DEFAULT_SKETCH = buildSketch();
 
 // Fingerprints of every earlier default sketch (all build options). A saved copy that matches one was never
 // edited, so on load it is upgraded to the current default firmware.
-const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e']);
+const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7']);
 export const sketchHash = s => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; } return x.toString(16).padStart(8, '0'); };
 export const isOldDefault = code => OLD_DEFAULTS.has(sketchHash(code));

@@ -84,6 +84,7 @@ export function transpile(src) {
     if (!t.startsWith('#')) return line;
     let m;
     if ((m = /^#\s*include\s*(?:<([^>]+)>|\u0001(\d+)\u0002)/.exec(t))) { includes.push(m[1] || lit(m[2]).slice(1, -1)); return ''; }
+    if (/^#\s*define\s+(private|protected)\s+public\b/.test(t)) return '';   // access trick for a library: no meaning in JS
     if ((m = /^#\s*define\s+(\w+)\(([^)]*)\)\s+(.+)$/.exec(t))) return `const ${m[1]} = (${m[2]}) => (${m[3]});`;
     if ((m = /^#\s*define\s+(\w+)\s+(.+)$/.exec(t))) return `const ${m[1]} = ${m[2]};`;
     return '';
