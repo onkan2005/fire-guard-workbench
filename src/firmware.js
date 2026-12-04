@@ -219,10 +219,9 @@ void setRGB(int led, const int c[]) {
   }
 }
 
-// Set the LED board up again and resend every colour: pump and relay noise can scramble it (all LEDs white).
+// Resend every colour: pump and relay noise can scramble the LED board (all LEDs white).
+// No pwm.begin() here: restarting the board would blink every LED off.
 void pcaResync() {
-  pwm.begin();
-  pwm.setPWMFreq(1000);           // 1 kHz: no visible flicker
   for (int ch = 0; ch < 15; ch++) setChannel(ch, ledNow[ch]);
 }
 
@@ -450,6 +449,8 @@ void setup() {
   Wire1.begin(18, 23);            // second I2C bus for the servo shield: SDA 18, SCL 23
   Wire1.setClock(50000);
   for (int ch = 0; ch < 15; ch++) ledNow[ch] = 0;
+  pwm.begin();                    // set the LED board up once
+  pwm.setPWMFreq(1000);           // 1 kHz: no visible flicker
   pcaResync();                    // all LEDs off
 
   lcd.setCursor(0, 0);
@@ -602,7 +603,7 @@ void loop() {
   if (settling) { if (cls > heldClass) heldClass = cls; cls = heldClass; }
   else heldClass = cls;
 
-  // ---- after a relay click, or every 10 s: set the LCD and LED board up again ----
+  // ---- after a relay click, or every 10 s: set the LCD up again and resend the LED colours ----
   if ((lastRelaySwitch > lastResync && now - lastRelaySwitch >= 50) || now - lastResync >= 10000) {
     lastResync = now;
     lcdResync();
