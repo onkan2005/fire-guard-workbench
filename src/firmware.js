@@ -96,7 +96,11 @@ const int REFILL_START = 30;        // % tank: refill at or below this
 const int REFILL_STOP  = 95;        // % tank: refill ends here
 const unsigned long SETTLE_MS      = 5000;    // after spraying, wet sensors get 5 s to settle
 const unsigned long AFTER_MS       = 30000;   // "after the fire" temperature: 30 s after the spraying ends
-const unsigned long REFILL_MAX_MS  = 90000;   // a refill that takes longer has no water to pump: stop
+const unsigned long REFILL_MAX_MS  = 90000;   // the level hasn't risen 5 % in this long: no water to pump, stop
+const int SPRAY_STOP_PCT  = 10;     // % tank: the sprinkler stops here, so its pump always stays under water ...
+const int SPRAY_START_PCT = 15;     // ... and may start again above this (the gap stops relay chatter)
+const unsigned long SPRAY_MIN_MS = 3000;      // every spray runs at least this long
+const unsigned long FIRE_GONE_MS = 3000;      // spraying stops only when the fire has been gone this long
 const unsigned long REFILL_WAIT_MS = 60000;   // ... and wait this long before trying again
 // Tank measured with a ruler: sensor tip (mesh face) 14.3 cm above the inside floor, tank 13.3 cm tall.
 // 0 % is the water just covering the pump (the pump stays out of the sensor's way), 100 % is 6.5 cm higher.
@@ -150,8 +154,13 @@ unsigned long lastRelaySwitch = 0;
 unsigned long sprayEnd = 0;      // when the sprinkler last stopped
 int burstMl = 0;                 // volume of the spray running now
 float burstDone = 0;             // mL of it sprayed so far
-unsigned long refillStart = 0;
+unsigned long refillStart = 0;   // start of the refill, or the last time the level rose 5 %
 unsigned long refillBlockedUntil = 0;
+int refillBestPct = 0;           // highest level reached in this refill
+int fullHits = 0;                // "full" readings in a row
+unsigned long sprayStart = 0;    // when the sprinkler last switched on
+unsigned long lastFireAt = 0;    // the last time a flame or heat fire was seen
+int lowHits = 0;                 // "tank low" readings in a row
 int heldClass = 0;               // fire class shown while spraying / settling
 
 // ---- fire record: temperature before / during (peak) / after, water used ----
@@ -526,18 +535,24 @@ void loop() {
   // ---- sprinkler: a specific volume for the fire class; the next volume follows straight away while the fire lasts ----
   int cls = fireClass();
   bool fire = flame || hot;
+  if (fire) lastFireAt = now;
+  // the spray mist can hide the flame from the sensor for a moment: the fire counts as gone only after FIRE_GONE_MS
+  bool fireRecent = lastFireAt > 0 && now - lastFireAt < FIRE_GONE_MS;
+  if (tankPct <= SPRAY_STOP_PCT) lowHits++; else lowHits = 0;
+  bool tankLow = lowHits >= 4;          // 1 s of low readings, not one stray echo
   if (sprinkler) {
     float ml = PUMP_ML_PER_S * dt / 1000.0;
     burstDone += ml;
     fireMl += ml;
-    if (tankPct <= 2) { sprinkler = false; Serial.println("SPRINKLER: tank empty, stopped"); }
-    else if (burstDone >= burstMl) {
-      if (fire && cls > 0) { burstMl = SPRAY_ML[cls]; burstDone = 0; Serial.printf("SPRINKLER: fire still there, %d mL more (%d mL so far)\n", burstMl, (int)fireMl); }
-      else { sprinkler = false; Serial.printf("SPRINKLER: OFF, %d mL sprayed for this fire\n", (int)fireMl); }
+    if (tankLow) { sprinkler = false; Serial.printf("SPRINKLER: OFF, %d mL sprayed for this fire (tank low %d%%: pump kept under water)\n", (int)fireMl, tankPct); }
+    else if (burstDone >= burstMl && now - sprayStart >= SPRAY_MIN_MS) {
+      if (fireRecent) { burstMl = SPRAY_ML[cls > 0 ? cls : 1]; burstDone = 0; Serial.printf("SPRINKLER: fire still there, %d mL more (%d mL so far)\n", burstMl, (int)fireMl); }
+      else { sprinkler = false; Serial.printf("SPRINKLER: OFF, %d mL sprayed for this fire (fire gone for %d s)\n", (int)fireMl, (int)(FIRE_GONE_MS / 1000)); }
     }
     if (!sprinkler) sprayEnd = now;
-  } else if (fire && cls > 0 && tankPct > 2) {
+  } else if (fire && cls > 0 && tankPct > SPRAY_START_PCT) {
     sprinkler = true;
+    sprayStart = now;
     burstMl = SPRAY_ML[cls];
     burstDone = 0;
     Serial.printf("SPRINKLER: ON, fire class %d -> spraying %d mL (%s)\n", cls, burstMl, flame ? "flame seen" : "heat only");
@@ -563,11 +578,21 @@ void loop() {
   bool settling = sprinkler || (sprayEnd > 0 && now - sprayEnd < SETTLE_MS);
 
   // ---- refill pump: 30 % -> 95 %, with a safety time-out (the flame is still watched while it runs) ----
-  if (!refill && tankPct <= REFILL_START && now >= refillBlockedUntil) { refill = true; refillStart = now; Serial.println("REFILL: ON"); }
-  if (refill && tankPct >= REFILL_STOP) { refill = false; Serial.println("REFILL: OFF, tank full"); }
-  if (refill && now - refillStart >= REFILL_MAX_MS) {
-    refill = false; refillBlockedUntil = now + REFILL_WAIT_MS;
-    Serial.println("REFILL: no water came for 90 s, stopped (check the refill pump's water). Trying again in 60 s.");
+  if (!refill && tankPct <= REFILL_START && now >= refillBlockedUntil) {
+    refill = true; refillStart = now; refillBestPct = tankPct; fullHits = 0;
+    Serial.printf("REFILL: ON at %d%%\n", tankPct);
+  }
+  if (refill) {
+    // the time-out only counts while the level is NOT rising: a slow pump can take as long as it needs
+    if (tankPct >= refillBestPct + 5) { refillBestPct = tankPct; refillStart = now; }
+    if (tankPct >= REFILL_STOP) fullHits++; else fullHits = 0;
+    if (fullHits >= 4) {                // 1 s of "full" readings, so one splash or tube echo can't stop it
+      refill = false;
+      Serial.printf("REFILL: OFF, tank full (%d%%)\n", tankPct);
+    } else if (now - refillStart >= REFILL_MAX_MS) {
+      refill = false; refillBlockedUntil = now + REFILL_WAIT_MS;
+      Serial.printf("REFILL: level stuck at %d%% for 90 s, stopped (no water, or the sensor sees the tube). Trying again in 60 s.\n", tankPct);
+    }
   }
 
   setRelay(0, sprinkler);
