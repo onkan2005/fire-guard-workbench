@@ -144,7 +144,7 @@ export async function run(only = SECTIONS) {
       // wet sensors: a short flare must not make the sprinkler chatter, and the fire class holds while things are wet
       fg.world.tank = 80; const sprayed0 = fg.world.totalSprayL; let hotStart = false;
       for (let i = 0; i < 14 && !hotStart; i++) { fg.world.temp = 50; await sim(250); if (out().sprPump) hotStart = true; }
-      ok('Hot room (50 °C, 22 °C above the room): sprinkler starts', hotStart);
+      ok('Hot room (50 °C, over the 38 °C heat limit): sprinkler starts', hotStart);
       const clsHot = litIn('FIRE').join();
       fg.world.temp = 28; await sim(1200);
       ok('Fire class held while spraying', litIn('FIRE').join() === clsHot && clsHot !== '', `${clsHot} → ${litIn('FIRE')}`);

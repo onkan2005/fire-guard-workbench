@@ -127,11 +127,12 @@ record it again, open the workbench with the Browser visible and run, in the con
   while a flame keeps DO LOW, so a window then needs DO LOW at least 30 % of the time. So a flame is seen during a refill
   too, and the sprinkler sprays continuously (one volume after the other) until the fire is out. GPIO27 uses the
   ESP32's pull-up, so a loose DO wire reads "no flame".
-- **Heat**: 8 °C above the room's own temperature (learned slowly while there is no fire) and at least 36 °C, so a
-  hot room or a warm box is not a fire.
-- The LCD says why: `FIRE` = flame, `HOT` = heat only. Top right `F..%` = how much of the last second the flame
-  sensor said "flame" (0% with no fire). At power-on it warns `FLAME SENSOR ON ..%` if the sensor already says flame:
-  turn its blue knob down until its LED is off and shade it from sunlight, lamps and the red LEDs.
+- **Heat**: the DHT22 reads 38 °C or more, so a hot room (33-35 °C) is not a fire.
+- The LCD says why: `FIRE` = flame, `HOT` = heat only. Top right `F..%` = how much of the last 0.25 s the flame
+  sensor said "flame" (0% with no fire); if not, turn its blue knob down until its LED is off and shade it from
+  sunlight, lamps and the red LEDs.
+- Only one pump runs at a time: the refill waits while the sprinkler sprays, so two pumps never pull the battery down
+  together.
 
 ## The tank and the water volume
 
