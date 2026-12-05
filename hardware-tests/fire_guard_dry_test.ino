@@ -413,6 +413,7 @@ void setup() {
   relayWrite(RELAY_SPR, false);   // released = OFF
   relayWrite(RELAY_REF, false);
   pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(DHT_PIN, INPUT);        // needed: without it the DHT22 library hears nothing on pin 4 (error 3)
   digitalWrite(BUZZER_PIN, LOW);
   analogReadResolution(12);
 
