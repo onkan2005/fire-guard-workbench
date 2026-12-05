@@ -479,17 +479,24 @@ void loop() {
   flameReads++;
   if (flameSignal()) flameLow++;
 
-  if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
+  // the DHT22 needs 2 s between reads; never read in the 0.5 s after a relay click (pump spike and voltage dip)
+  if (now - lastDht >= 2000 && now - lastRelaySwitch >= 500) {
     lastDht = now;
     float dhtT = 0, dhtH = 0;
     if (read_dht(dhtT, dhtH, DHT_PIN, DHT22) == DHT_OK) {
+      if (dhtFails >= 3) Serial.println("TEST: DHT22 reading again");
       rawTemp = dhtT; humidity = dhtH; dhtFails = 0;
       if (!haveTemp) { haveTemp = true; roomTemp = dhtT + tempOffset; }
       // learn the room temperature slowly, only while nothing is going on (a fire must not raise it)
       else if (seq == SEQ_IDLE && !inFire && !hot && !flame) roomTemp += (dhtT + tempOffset - roomTemp) * 0.02;
     }
-    else dhtFails++;                    // pump noise spoils the odd read: keep the last good value
+    else {
+      dhtFails++;                       // pump noise spoils the odd read: keep the last good value
+      pinMode(DHT_PIN, INPUT);          // set the pin up again in case pump noise upset it
+    }
     if (dhtFails == 3) Serial.println("TEST: DHT22 gives no reading. Check: GND -> GND rail, VCC -> 3V3 rail, DAT -> GPIO4.");
+    if (dhtFails > 0 && dhtFails % 15 == 0)
+      Serial.println("TEST: DHT22 still no reading after 30 s. Unplug everything for 10 s to restart it. A diode on each pump and a 100 nF capacitor at the DHT22 stop this.");
   }
   temperature = rawTemp + tempOffset + testHeat;
 

@@ -298,17 +298,25 @@ void loop() {
   if (digitalRead(FLAME_PIN) == (FLAME_ACTIVE_LOW ? LOW : HIGH)) flameLow++;
   if (relayOn[0] || relayOn[1] || now - lastRelaySwitch < 500) noisyWin = true;
 
-  if (now - lastDht >= 2000) {          // DHT22: one read every 2 s
+  // DHT22: one read every 2 s, but never in the 0.5 s after a relay click. A pump starting or stopping makes a
+  // spike and a voltage dip that spoil the read, so the read waits a moment instead.
+  if (now - lastDht >= 2000 && now - lastRelaySwitch >= 500) {
     lastDht = now;
     float dhtT = 0, dhtH = 0;
     uint8_t dhtErr = read_dht(dhtT, dhtH, DHT_PIN, DHT22);
     if (dhtErr == DHT_OK) {
+      if (dhtFails >= 3) Serial.println("DHT22: reading again");
       rawTemp = dhtT;
       humidity = dhtH;
       dhtFails = 0;
-    } else if (++dhtFails == 3) {       // a bad read keeps the last good value; say so after 3 in a row
-      Serial.printf("DHT22: no reading for 6 s (error %d: 3 = no answer, 6 = bad checksum). Check its wires on pin %d.\n",
-                    dhtErr, DHT_PIN);
+    } else {
+      dhtFails++;                       // a bad read keeps the last good value
+      pinMode(DHT_PIN, INPUT);          // set the pin up again in case pump noise upset it
+      if (dhtFails == 3)
+        Serial.printf("DHT22: no reading for 6 s (error %d: 3 = no answer, 6 = bad checksum). Check its wires on pin %d.\n",
+                      dhtErr, DHT_PIN);
+      if (dhtFails % 15 == 0)           // 30 s: the sensor has probably frozen after a power dip
+        Serial.println("DHT22: still no reading after 30 s. Unplug everything for 10 s to restart it. A diode on each pump and a 100 nF capacitor at the DHT22 stop this.");
     }
   }
   temperature = rawTemp + tempOffset;
@@ -473,6 +481,6 @@ export const DEFAULT_SKETCH = buildSketch();
 
 // Fingerprints of every earlier default sketch (all build options). A saved copy that matches one was never
 // edited, so on load it is upgraded to the current default firmware.
-const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7', 'abd3e805', '232741fc', 'bebf4fc0', 'a3a71654']);
+const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7', 'abd3e805', '232741fc', 'bebf4fc0', 'a3a71654', '8c115c3e']);
 export const sketchHash = s => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; } return x.toString(16).padStart(8, '0'); };
 export const isOldDefault = code => OLD_DEFAULTS.has(sketchHash(code));
