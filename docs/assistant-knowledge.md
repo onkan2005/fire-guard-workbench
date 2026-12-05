@@ -58,7 +58,11 @@ fire temperatures on the LCD. Wiring: VCC to 3V3, GND to GND, DAT to GPIO4. Powe
 + OUT -. It is factory calibrated (about ±0.5 °C). Only calibrate if a trusted thermometer disagrees by more than
 about 1 °C: put both side by side for 10 minutes, then type "temp 29.5" (the thermometer's reading) in the Serial
 Monitor at 115200 baud, line ending Newline; "reset" removes the offset. Mount it under a drip shield so the
-sprinkler cannot wet it. "nan" or no reading usually means a loose DAT wire or wrong pin order.
+sprinkler cannot wet it. The sketches read it with the dhtESP32-rmt library (ESP32 RMT hardware, no crash from
+pump noise). "DHT22: no reading" in the Serial Monitor, or T stuck at 28 °C / H at 60 % (the start values), means
+a loose DAT wire, wrong pin order, or a bare 4-pin sensor with no 10k pull-up from DATA to 3.3 V (this library
+does not use the ESP32's internal pull-up). Cutting power for 10 s un-sticks a DHT22 that locked up after a
+power dip. hardware-tests/dht_check shows the exact error.
 
 ## MQ-2 gas and smoke sensor {mq2}
 Keywords: mq2 mq-2 gas smoke fumes fume sensor lpg analog ao heater warm up ppm
@@ -192,5 +196,5 @@ Nothing works: check the ESP32 is powered (USB) and the GND rail is shared, incl
 JD-VCC jumper, battery charge, NO (not NC) terminals, IN1/IN2 on GPIO16/17. Pump always runs: NC instead of NO, or IN
 held LOW. LCD blank: contrast screw, SDA/SCL swap, address 0x27/0x3F, 5 V. Fake fires: flame sensor knob too
 sensitive (LCD F..% not 0), sunlight on the sensor, or the MQ-2 still warming up. Wrong water level: echo divider,
-sensor not level, recalibrate with empty / full. Sensor reads nan: loose data wire or wrong pin order. In the app, use
+sensor not level, recalibrate with empty / full. DHT22 no reading or stuck at 28 °C: loose data wire, wrong pin order or no pull-up. In the app, use
 the Tests page for the dry test before adding water, and the Inspect view to see live voltages on every pin.

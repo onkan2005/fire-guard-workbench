@@ -44,11 +44,11 @@
 //   cal       show the saved values                     reset     back to the defaults in this code
 // When the container is ready, go back to the normal sketch.
 
-// Board: ESP32 Dev Module. Libraries: DHT sensor library, LiquidCrystal I2C, Adafruit PWM Servo Driver.
+// Board: ESP32 Dev Module. Libraries: dhtESP32-rmt, LiquidCrystal I2C, Adafruit PWM Servo Driver.
 // LED indicators: 5 RGB LEDs on the PCA9685 servo shield (I2C 0x40, SDA 18 / SCL 23).
 // Tank level: HC-SR04 ultrasonic sensor above the tank.
 #include <Wire.h>
-#include <DHT.h>
+#include <dhtESP32-rmt.h>   // reads the DHT22 with the ESP32's RMT hardware: no interrupts turned off
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>         // ESP32 flash storage for the calibration
 #include <Adafruit_PWMServoDriver.h>
@@ -183,7 +183,6 @@ unsigned long lastResync = 0;
 String lcdShown[4];
 int ledNow[15];                  // what each PCA9685 channel shows (0..255), so only changes are sent
 
-DHT dht(DHT_PIN, DHT22);
 LiquidCrystal_I2C lcd(0x27, 20, 4);
 Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40, Wire1);  // servo shield on its own I2C bus (Wire1), the LCD keeps 21/22
 
@@ -422,8 +421,7 @@ void setup() {
   tankEmptyCm = prefs.getFloat("tankEmpty", TANK_EMPTY_CM);
   tankFullCm = prefs.getFloat("tankFull", TANK_FULL_CM);
 
-  dht.begin();
-  Wire.begin(21, 22);             // LCD on the ESP32's own I2C pins: SDA 21, SCL 22
+  Wire.begin(21, 22);            // LCD on the ESP32's own I2C pins: SDA 21, SCL 22
   Wire.setClock(50000);           // 50 kHz: slower but much less upset by pump noise
   lcd.init();
   lcd.backlight();
@@ -482,16 +480,14 @@ void loop() {
 
   if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
     lastDht = now;
-    float t = dht.readTemperature();
-    float h = dht.readHumidity();
-    if (!isnan(t)) {
-      rawTemp = t; dhtFails = 0;
-      if (!haveTemp) { haveTemp = true; roomTemp = t + tempOffset; }
+    float dhtT = 0, dhtH = 0;
+    if (read_dht(dhtT, dhtH, DHT_PIN, DHT22) == DHT_OK) {
+      rawTemp = dhtT; humidity = dhtH; dhtFails = 0;
+      if (!haveTemp) { haveTemp = true; roomTemp = dhtT + tempOffset; }
       // learn the room temperature slowly, only while nothing is going on (a fire must not raise it)
-      else if (seq == SEQ_IDLE && !inFire && !hot && !flame) roomTemp += (t + tempOffset - roomTemp) * 0.02;
+      else if (seq == SEQ_IDLE && !inFire && !hot && !flame) roomTemp += (dhtT + tempOffset - roomTemp) * 0.02;
     }
     else dhtFails++;                    // pump noise spoils the odd read: keep the last good value
-    if (!isnan(h)) humidity = h;
     if (dhtFails == 3) Serial.println("TEST: DHT22 gives no reading. Check: GND -> GND rail, VCC -> 3V3 rail, DAT -> GPIO4.");
   }
   temperature = rawTemp + tempOffset + testHeat;
