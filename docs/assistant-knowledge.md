@@ -40,7 +40,7 @@ through dividers. Pins used: GPIO4 DHT22, GPIO34 MQ-2 (through the divider), GPI
 GPIO35 HC-SR04 ECHO (through the echo divider), GPIO16 relay IN1 (sprinkler), GPIO17 relay IN2 (refill), GPIO19
 buzzer, GPIO21/22 LCD SDA/SCL, GPIO18/23 servo shield SDA/SCL (second I2C bus, Wire1). Its 3V3, 5V and GND pins
 feed the breadboard rails. It is powered and programmed over USB (board "ESP32 Dev Module" in the Arduino IDE;
-libraries: DHT sensor library, LiquidCrystal I2C, Adafruit PWM Servo Driver). A 38-pin DevKit is too wide for one
+libraries: dhtESP32-rmt by junkfix, LiquidCrystal I2C, Adafruit PWM Servo Driver). A 38-pin DevKit is too wide for one
 breadboard, so in the control box it straddles the gap between two breadboards.
 
 ## Breadboard and power rails {rail}

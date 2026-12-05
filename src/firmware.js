@@ -5,7 +5,7 @@
 // buildSketch() still takes the old options object so saved projects keep working; the build is fixed.
 export function buildSketch() {
   return String.raw`// Fire Guard: ESP32 fire detection, auto-sprinkler and tank refill (MAIN sketch)
-// Board: ESP32 Dev Module. Libraries: DHT sensor library, LiquidCrystal I2C, Adafruit PWM Servo Driver.
+// Board: ESP32 Dev Module. Libraries: dhtESP32-rmt, LiquidCrystal I2C, Adafruit PWM Servo Driver.
 // LEDs: 5 RGB LEDs on the PCA9685 servo shield (I2C 0x40, SDA 18 / SCL 23). LCD: SDA 21 / SCL 22.
 //
 // FIRE = the flame sensor sees a flame, or the DHT22 reads 38 C or more.
@@ -13,9 +13,7 @@ export function buildSketch() {
 // Refill: starts at 30 %, stops at 95 %, also while the sprinkler sprays.
 // Serial Monitor (115200, "Newline"): clean, temp 29.5, empty, full, dist, cal, reset.
 #include <Wire.h>
-#define private public   // lets setup() shorten the DHT library's time-out (see dht._maxcycles)
-#include <DHT.h>
-#undef private
+#include <dhtESP32-rmt.h>   // reads the DHT22 with the ESP32's RMT hardware: no interrupts turned off, no crash
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>
 #include <Adafruit_PWMServoDriver.h>
@@ -70,11 +68,11 @@ const float GAS_RISE_V    = 0.5;    // GAS when this far above clean air, clear 
 const int FLAME_MIN_READS = 3;
 const int FLAME_PUMP_PCT  = 30;
 
-DHT dht(DHT_PIN, DHT22);
 LiquidCrystal_I2C lcd(0x27, 20, 4);
 Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40, Wire1);
 
 float temperature = 28, humidity = 60, rawTemp = 28;
+int dhtFails = 0;
 bool flame = false, hot = false, gas = false, mq2Ready = false;
 unsigned long lastFlameSeen = 0;
 int flameLow = 0, flameReads = 0, flameHist = 0, flamePct = 0;
@@ -273,11 +271,6 @@ void setup() {
   tankEmptyCm = prefs.getFloat("tankEmpty", TANK_EMPTY_CM);
   tankFullCm = prefs.getFloat("tankFull", TANK_FULL_CM);
 
-  dht.begin();
-  // Pump noise can stop the DHT22 answering. The library then waits about 0.3 s with interrupts off and the ESP32
-  // crashes and restarts ("Guru Meditation Error: Interrupt wdt timeout"). 10000 loops = about 10 ms: the read just
-  // fails (NaN) and the last good temperature is kept.
-  dht._maxcycles = 10000;
   Wire.begin(21, 22);
   Wire.setClock(50000);           // slow I2C is less upset by pump noise
   lcd.init();
@@ -306,10 +299,16 @@ void loop() {
 
   if (now - lastDht >= 2000) {          // DHT22: one read every 2 s
     lastDht = now;
-    float t = dht.readTemperature();
-    float h = dht.readHumidity();
-    if (!isnan(t)) rawTemp = t;         // a bad read keeps the last good value
-    if (!isnan(h)) humidity = h;
+    float dhtT = 0, dhtH = 0;
+    uint8_t dhtErr = read_dht(dhtT, dhtH, DHT_PIN, DHT22);
+    if (dhtErr == DHT_OK) {
+      rawTemp = dhtT;
+      humidity = dhtH;
+      dhtFails = 0;
+    } else if (++dhtFails == 3) {       // a bad read keeps the last good value; say so after 3 in a row
+      Serial.printf("DHT22: no reading for 6 s (error %d: 3 = no answer, 6 = bad checksum). Check its wires on pin %d.\n",
+                    dhtErr, DHT_PIN);
+    }
   }
   temperature = rawTemp + tempOffset;
 
@@ -473,6 +472,6 @@ export const DEFAULT_SKETCH = buildSketch();
 
 // Fingerprints of every earlier default sketch (all build options). A saved copy that matches one was never
 // edited, so on load it is upgraded to the current default firmware.
-const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7', 'abd3e805', '232741fc']);
+const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7', 'abd3e805', '232741fc', 'bebf4fc0']);
 export const sketchHash = s => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; } return x.toString(16).padStart(8, '0'); };
 export const isOldDefault = code => OLD_DEFAULTS.has(sketchHash(code));

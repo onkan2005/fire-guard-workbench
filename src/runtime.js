@@ -169,6 +169,21 @@ function makeApi(rt) {
     computeHeatIndex(t) { return t; }
   }
 
+  // dhtESP32-rmt: read_dht(temperature, humidity, pin, type) fills the two floats and returns 0 (DHT_OK) or an error.
+  // The transpiler turns the two by-reference floats into setter functions.
+  function read_dht(setT, setH, p, type = 1) {
+    const dht11 = type === 0 || type === 11;
+    if (!(hw.gpioOn('dht.DATA') === p && hw.vcc('dht') >= 3)) {
+      warnOnce('dht' + p, `[sim] DHT on GPIO${p}: no sensor answered (check the DATA wire and power). read_dht() returns 3 (TIMEOUT).`);
+      return 3;
+    }
+    if (Math.random() < (hw.dhtFail || 0)) return 6;   // pump noise spoils the bits: checksum error
+    const t = Math.min(80, world.temp + noise(0.08)), h = world.hum + noise(0.3);
+    setT(dht11 ? Math.round(t) : Math.round(t * 10) / 10);
+    setH(dht11 ? Math.round(h) : Math.round(h * 10) / 10);
+    return 0;
+  }
+
   const GARBLE = '▒#%&@$¥§¶ÞßøЖЯ±¤¿ÆΩ';
   class LiquidCrystal_I2C {
     constructor(addr = 0x27, cols = 16, rows = 2) { this.addr = addr; this.cols = cols; this.rowsN = rows; }
@@ -255,7 +270,8 @@ function makeApi(rt) {
     DHT11: 11, DHT22: 22, DHT21: 21, AM2301: 21, NEO_GRB: 0x52, NEO_RGB: 0x06, NEO_RGBW: 0x1B, NEO_KHZ800: 0, NEO_KHZ400: 0x100,
     DEC: 10, HEX: 16, BIN: 2, OCT: 8, PI: Math.PI, HALF_PI: Math.PI / 2, TWO_PI: Math.PI * 2, DEG_TO_RAD: Math.PI / 180, RAD_TO_DEG: 180 / Math.PI,
     A0: 36, A3: 39, A4: 32, A5: 33, A6: 34, A7: 35, ADC_0db: 0, ADC_2_5db: 1, ADC_6db: 2, ADC_11db: 3, WL_CONNECTED: 3, WIFI_STA: 1,
-    Serial, DHT, LiquidCrystal_I2C, Adafruit_NeoPixel, Adafruit_PWMServoDriver, Preferences,
+    DHT_OK: 0, DHT_TOO_SOON: 1, DHT_DRIVER: 2, DHT_TIMEOUT: 3, DHT_NACK: 4, DHT_BAD_DATA: 5, DHT_CHECKSUM: 6, DHT_UNDERFLOW: 7, DHT_OVERFLOW: 8,
+    Serial, DHT, read_dht, LiquidCrystal_I2C, Adafruit_NeoPixel, Adafruit_PWMServoDriver, Preferences,
     Wire: { _bus: 0, begin(sda, scl) { if (sda != null && scl != null) mcu.i2c = { sda, scl }; }, setClock() { } },
     Wire1: { _bus: 1, begin(sda, scl) { mcu.i2c1 = { sda: sda ?? 18, scl: scl ?? 23 }; }, setClock() { } }, // the ESP32's second I2C bus
     WiFi: { begin() { warnOnce('wifi', '[sim] Wi-Fi is not simulated; pretending to be connected.'); }, status: () => 3, mode() { }, disconnect() { }, localIP: () => '192.168.4.2', RSSI: () => -55 },

@@ -8,7 +8,7 @@ const QUAL = '(?:(?:const|static|volatile|constexpr|unsigned|signed|long|short)\
 const T = `${QUAL}(?:${TYPES})\\b(?:\\s*[*&]+\\s*|\\s+)`;
 const INTY = /\b(int|long|short|byte|word|size_t|u?int\d+_t|unsigned|signed)\s*[*&]?\s*$/;
 const LIBS = ['DHT', 'LiquidCrystal_I2C', 'Adafruit_NeoPixel', 'Adafruit_PWMServoDriver', 'Preferences'];
-export const KNOWN_INCLUDES = ['Arduino.h', 'Wire.h', 'DHT.h', 'DHT_U.h', 'LiquidCrystal_I2C.h', 'Adafruit_NeoPixel.h', 'WiFi.h', 'Adafruit_Sensor.h', 'Adafruit_PWMServoDriver.h', 'Preferences.h', 'esp_system.h'];
+export const KNOWN_INCLUDES = ['Arduino.h', 'Wire.h', 'DHT.h', 'DHT_U.h', 'LiquidCrystal_I2C.h', 'Adafruit_NeoPixel.h', 'WiFi.h', 'Adafruit_Sensor.h', 'Adafruit_PWMServoDriver.h', 'Preferences.h', 'esp_system.h', 'dhtESP32-rmt.h'];
 
 function protect(src) {
   const lits = []; let out = '', i = 0;
@@ -102,7 +102,9 @@ export function transpile(src) {
     .replace(/->/g, '.')
     .replace(/\bnullptr\b|\bNULL\b/g, 'null')
     .replace(/\.length\s*\(\s*\)/g, '.length')
-    .replace(/\bString\s*\(/g, '__S(');
+    .replace(/\bString\s*\(/g, '__S(')
+    // dhtESP32-rmt fills two floats by reference: pass setters instead
+    .replace(/\bread_dht\s*\(\s*(\w+)\s*,\s*(\w+)\s*,/g, 'read_dht(__v => $1 = __v, __v => $2 = __v,');
   s = castInts(s);
 
   // function prototypes (drop) and definitions

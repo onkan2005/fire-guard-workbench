@@ -164,6 +164,7 @@ holds the gas reading while spraying, and holds the fire class while spraying an
 
 | Library | Class | Notes |
 |---|---|---|
+| dhtESP32-rmt (main sketch) | `read_dht(t, h, pin, DHT22)` | fills `t` and `h`, returns `DHT_OK` (0) or an error code (3 = no answer when not wired, 6 = checksum) |
 | DHT sensor library | `DHT dht(pin, DHT22)` | `readTemperature()`, `readHumidity()`; `NaN` when not wired |
 | LiquidCrystal I2C | `LiquidCrystal_I2C lcd(0x27, 20, 4)` | `init`, `backlight`, `clear`, `setCursor`, `print`; the backpack answers at 0x27 |
 | (core) | `shiftOut(data, clock, MSBFIRST, byte)` | clocks the 74HC595 chain bit by bit; pulse LATCH to show the result |
