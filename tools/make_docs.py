@@ -451,8 +451,7 @@ translation. The Criteria page checks each criterion of this brief for the main 
 <p><b>Hardware tests.</b> Before the water tank was ready the real board ran <code>fire_guard_dry_test.ino</code>
 through 15 test cases (lighter flame, unlit lighter gas, heat steps, tank levels, refill, the fire report). The main
 sketch was then calibrated on the real tank.</p>
-<p><b>Video.</b> <code>fire-guard-demo.webm</code> shows the simulation step by step, and a separate video shows
-the tests on the real build.</p>
+<p><b>Video.</b> The real-build test video is included with this document.</p>
 
 <div class="kp"><h2 id="limits">6. Limitations</h2>
 <ul>
@@ -477,8 +476,6 @@ were calibrated on the real build.</li>
 <tr><td><code>Fire_Guard_Documentation.pdf</code></td><td>This document</td></tr>
 <tr><td><code>schematic.svg</code>, <code>schematic.png</code></td><td>Schematic diagram (full size)</td></tr>
 <tr><td><code>source/fire_guard_main.ino</code></td><td>Main sketch (tank with water)</td></tr>
-<tr><td><code>source/fire_guard_dry_test.ino</code></td><td>Dry-test sketch (hardware test without water)</td></tr>
-<tr><td><code>fire-guard-demo.webm</code></td><td>Video of the simulation</td></tr>
 <tr><td>Real-build test video</td><td>Video of the real-build testing</td></tr></table>
 <p>Board: ESP32 Dev Module. Libraries: LiquidCrystal I2C, Adafruit PWM Servo Driver. The DHT22 is read by the sketch
 itself (readDHT22, no library).</p>
@@ -500,8 +497,6 @@ def main():
         f.write(schem)
     with open(os.path.join(OUT, 'source', 'fire_guard_main.ino'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(main_code)
-    with open(os.path.join(OUT, 'source', 'fire_guard_dry_test.ino'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write(dry_code)
     with open(os.path.join(OUT, 'Fire_Guard_Documentation.html'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(page(schem, arch, main_code, dry_code))
     print('wrote', OUT)
