@@ -5,7 +5,7 @@
 // buildSketch() still takes the old options object so saved projects keep working; the build is fixed.
 export function buildSketch() {
   return String.raw`// Fire Guard: ESP32 fire detection, auto-sprinkler and tank refill (MAIN sketch)
-// Board: ESP32 Dev Module. Libraries: dhtESP32-rmt, LiquidCrystal I2C, Adafruit PWM Servo Driver.
+// Board: ESP32 Dev Module. Libraries: LiquidCrystal I2C, Adafruit PWM Servo Driver.
 // LEDs: 5 RGB LEDs on the PCA9685 servo shield (I2C 0x40, SDA 18 / SCL 23). LCD: SDA 21 / SCL 22.
 //
 // FIRE = the flame sensor sees a flame, or the DHT22 reads 38 C or more.
@@ -13,7 +13,8 @@ export function buildSketch() {
 // Refill: starts at 30 %, stops at 95 %, also while the sprinkler sprays.
 // Serial Monitor (115200, "Newline"): clean, temp 29.5, empty, full, dist, cal, reset.
 #include <Wire.h>
-#include <dhtESP32-rmt.h>   // reads the DHT22 with the ESP32's RMT hardware: no interrupts turned off, no crash
+// DHT22: read by this sketch itself (readDHT22 below), no DHT library. The dhtESP32-rmt library worked in a test
+// sketch but got no answer from the sensor inside this one, on the same wiring.
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>
 #include <Adafruit_PWMServoDriver.h>
@@ -73,6 +74,10 @@ Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40, Wire1);
 
 float temperature = 28, humidity = 60, rawTemp = 28;
 int dhtFails = 0;
+bool dhtOk = false;                     // false until the first good DHT22 reading (LCD shows T:-- until then)
+const unsigned long DHT_EVERY_MS = 2500;
+const char *DHT_ERRORS[] = {"OK", "too soon", "RMT driver", "no answer (wires / power)", "no answer to start (wires)",
+                            "bad data (noise)", "bad checksum (noise)", "too few bits (noise)", "too many bits (noise)"};
 bool flame = false, hot = false, gas = false, mq2Ready = false;
 unsigned long lastFlameSeen = 0;
 int flameLow = 0, flameReads = 0, flameHist = 0, flamePct = 0;
@@ -195,7 +200,9 @@ int readTankPercent() {
   float d = measureCm(5, false);
   if (d < 0) return tankPct;            // no echo: keep the last value
   lastDistCm = d;
-  float pct = (tankEmptyCm - d) * 100.0 / (tankEmptyCm - tankFullCm);
+  float span = tankEmptyCm - tankFullCm;
+  if (span < 1) return tankPct;         // empty/full calibrated wrong: keep the last value
+  float pct = (tankEmptyCm - d) * 100.0 / span;
   return constrain((int)pct, 0, 100);
 }
 
@@ -222,6 +229,7 @@ void handleSerial() {
   if (cmd.indexOf("temp") >= 0) {
     float ref = cmd.substring(cmd.indexOf(' ') + 1).toFloat();
     if (cmd.indexOf(' ') < 0 || ref < -20 || ref > 80) { Serial.println("Type: temp 29.5"); return; }
+    if (!dhtOk) { Serial.println("No DHT22 reading yet, so there is nothing to calibrate."); return; }
     tempOffset = ref - rawTemp;
     prefs.putFloat("tempOffset", tempOffset);
     Serial.printf("Saved: DHT22 offset %.1f C\n", tempOffset);
@@ -255,6 +263,43 @@ void handleSerial() {
 
 // ================= setup =================
 
+// ---- DHT22, read directly (no library) ----
+// The ESP32 pulls the data line LOW for 2 ms ("start"), then lets go. The DHT22 answers LOW 80 us, HIGH 80 us,
+// then sends 40 bits: each bit is LOW ~50 us, then HIGH ~27 us for a 0 or ~70 us for a 1. The last byte is a checksum.
+// Returns 0 = OK, 3 = no answer, 4 = no answer to start, 6 = bad checksum, 7 = too few bits (same numbers as before).
+// Takes about 5 ms. Interrupts stay on; a rare disturbed bit fails the checksum and the next read 2.5 s later is fine.
+#define DHT_OK 0
+
+bool waitFor(int level, unsigned long timeoutUs) {
+  unsigned long t0 = micros();
+  while (digitalRead(DHT_PIN) != level) {
+    if (micros() - t0 > timeoutUs) return false;
+  }
+  return true;
+}
+
+uint8_t readDHT22(float &t, float &h) {
+  uint8_t data[5] = {0, 0, 0, 0, 0};
+  pinMode(DHT_PIN, OUTPUT);
+  digitalWrite(DHT_PIN, LOW);
+  delay(2);                                  // start signal
+  pinMode(DHT_PIN, INPUT_PULLUP);            // let go: the pull-ups take the line HIGH
+  if (!waitFor(LOW, 200))  return 4;         // the DHT22 answers by pulling LOW within ~40 us
+  if (!waitFor(HIGH, 150)) return 3;
+  if (!waitFor(LOW, 150))  return 3;
+  for (int i = 0; i < 40; i++) {
+    if (!waitFor(HIGH, 100)) return 7;
+    unsigned long rise = micros();
+    if (!waitFor(LOW, 150)) return 7;
+    if (micros() - rise > 48) data[i / 8] |= 0x80 >> (i % 8);   // long HIGH = 1
+  }
+  if ((uint8_t)(data[0] + data[1] + data[2] + data[3]) != data[4]) return 6;
+  h = ((data[0] << 8) | data[1]) / 10.0;
+  float temp = (((data[2] & 0x7F) << 8) | data[3]) / 10.0;
+  t = (data[2] & 0x80) ? -temp : temp;       // top bit = below 0 C
+  return DHT_OK;
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(FLAME_PIN, FLAME_ACTIVE_LOW ? INPUT_PULLUP : INPUT_PULLDOWN);  // a loose DO wire reads "no flame"
@@ -263,7 +308,7 @@ void setup() {
   pinMode(RELAY_SPR, INPUT);      // both pumps OFF
   pinMode(RELAY_REF, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);
-  pinMode(DHT_PIN, INPUT);        // needed: without it the DHT22 library hears nothing on pin 4 (error 3)
+  pinMode(DHT_PIN, INPUT_PULLUP); // DHT22 data line: idles HIGH (module pull-up + the ESP32's own)
 
   prefs.begin("fireguard", false);
   tempOffset = prefs.getFloat("tempOffset", 0);
@@ -298,25 +343,21 @@ void loop() {
   if (digitalRead(FLAME_PIN) == (FLAME_ACTIVE_LOW ? LOW : HIGH)) flameLow++;
   if (relayOn[0] || relayOn[1] || now - lastRelaySwitch < 500) noisyWin = true;
 
-  // DHT22: one read every 2 s, but never in the 0.5 s after a relay click. A pump starting or stopping makes a
-  // spike and a voltage dip that spoil the read, so the read waits a moment instead.
-  if (now - lastDht >= 2000 && now - lastRelaySwitch >= 500) {
-    lastDht = now;
+  // DHT22: one read every 2.5 s (the sensor needs at least 2 s between reads)
+  if (now - lastDht >= DHT_EVERY_MS) {
     float dhtT = 0, dhtH = 0;
-    uint8_t dhtErr = read_dht(dhtT, dhtH, DHT_PIN, DHT22);
+    uint8_t dhtErr = readDHT22(dhtT, dhtH);
+    lastDht = millis();                 // count the gap from the end of this read, not the start of the loop
     if (dhtErr == DHT_OK) {
-      if (dhtFails >= 3) Serial.println("DHT22: reading again");
+      if (!dhtOk) Serial.printf("DHT22: OK, T=%.1f C H=%.0f %%\n", dhtT, dhtH);
       rawTemp = dhtT;
       humidity = dhtH;
       dhtFails = 0;
+      dhtOk = true;
     } else {
-      dhtFails++;                       // a bad read keeps the last good value
-      pinMode(DHT_PIN, INPUT);          // set the pin up again in case pump noise upset it
-      if (dhtFails == 3)
-        Serial.printf("DHT22: no reading for 6 s (error %d: 3 = no answer, 6 = bad checksum). Check its wires on pin %d.\n",
-                      dhtErr, DHT_PIN);
-      if (dhtFails % 15 == 0)           // 30 s: the sensor has probably frozen after a power dip
-        Serial.println("DHT22: still no reading after 30 s. Unplug everything for 10 s to restart it. A diode on each pump and a 100 nF capacitor at the DHT22 stop this.");
+      dhtFails++;
+      if (dhtFails >= 3) dhtOk = false; // 3 bad reads in a row: stop trusting the old value
+      Serial.printf("DHT22: read failed, error %d (%s)\n", dhtErr, dhtErr <= 8 ? DHT_ERRORS[dhtErr] : "?");
     }
   }
   temperature = rawTemp + tempOffset;
@@ -334,8 +375,9 @@ void loop() {
   flame = lastFlameSeen > 0 && now - lastFlameSeen < 1500;
   flameLow = 0; flameReads = 0; noisyWin = false;
 
-  // ---- heat (2 C hysteresis) ----
-  if (temperature >= HOT_C) hot = true;
+  // ---- heat (2 C hysteresis), only while the DHT22 is answering ----
+  if (!dhtOk) hot = false;
+  else if (temperature >= HOT_C) hot = true;
   else if (temperature < HOT_C - 2) hot = false;
 
   // ---- gas (not while spraying: the mist upsets the MQ-2) ----
@@ -457,7 +499,8 @@ void loop() {
   String state = fumeFire ? "FIRE" : hot ? "HOT" : !mq2Ready ? "WARMUP" : gas ? "GAS" : "OK";
   lcdLine(0, String("SPR:") + (sprinkler ? "ON " : "OFF") + " REF:" + (refill ? "ON " : "OFF") + " F" + String(flamePct > 99 ? 99 : flamePct) + "%");
   lcdLine(1, "TANK:" + String(tankPct) + "% " + tankName);
-  lcdLine(2, "T:" + String((int)round(temperature)) + "C H:" + String((int)round(humidity)) + "% " + state);
+  if (dhtOk) lcdLine(2, "T:" + String((int)round(temperature)) + "C H:" + String((int)round(humidity)) + "% " + state);
+  else lcdLine(2, "T:--C H:--% " + state);   // no DHT22 reading: don't show the made-up 28 C
   if (cls > 0 || sprinkler) {
     lcdLine(3, "FIRE:" + classNames[cls] + (sprinkler ? " " + String(burstMl) + "mL" : ""));
   } else {
@@ -470,6 +513,7 @@ void loop() {
 
   if (now - lastLog >= 2000) {
     lastLog = now;
+    if (!dhtOk) Serial.print("(no DHT22) ");
     Serial.printf("T=%.1fC H=%.0f%% gas=%dppm tank=%d%% water=%dmL dist=%.1fcm flame=%d spr=%d ref=%d\n",
                   temperature, humidity, gasPpm, tankPct, waterMl, lastDistCm, flame, sprinkler, relayOn[1]);
   }
@@ -481,6 +525,6 @@ export const DEFAULT_SKETCH = buildSketch();
 
 // Fingerprints of every earlier default sketch (all build options). A saved copy that matches one was never
 // edited, so on load it is upgraded to the current default firmware.
-const OLD_DEFAULTS = new Set(['57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7', 'abd3e805', '232741fc', 'bebf4fc0', 'a3a71654', '8c115c3e']);
+const OLD_DEFAULTS = new Set(['9539831e', '57865066', '0e126950', '64ef85f5', '2b183941', '3fcba65d', '89ee4aeb', 'b56b166f', '82efd895', '5259a80c', '7669663a', '4318b447', '42ffbfc5', '2b267f86', '7910d3a0', '47e49521', 'b1f5211f', 'c4c80a1e', '068004bc', 'a11ec1a5', '2d754991', '92b2b3ce', '31c8b4a0', 'bdbdccab', '4f52e6d6', '9900cd5f', 'db73913c', '2b3bea5b', 'aa5a1419', '40538b0a', 'd704fd14', '600e944d', 'e9c2de35', 'b0f63703', '5377a51f', '399dddfd', 'b1564a9e', '95ae9ee7', 'abd3e805', '232741fc', 'bebf4fc0', 'a3a71654', '8c115c3e']);
 export const sketchHash = s => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; } return x.toString(16).padStart(8, '0'); };
 export const isOldDefault = code => OLD_DEFAULTS.has(sketchHash(code));

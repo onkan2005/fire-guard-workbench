@@ -21,7 +21,7 @@ export const nvs = {
 };
 
 export class Runtime {
-  constructor(hw, world, out) { Object.assign(this, { hw, world, out, state: 'stopped', gen: 0, vt: 0, timers: [], iter: 0, busy: false, lastError: null }); }
+  constructor(hw, world, out) { Object.assign(this, { hw, world, out, state: 'stopped', gen: 0, vt: 0, cpuUs: 0, timers: [], iter: 0, busy: false, lastError: null }); }
 
   compile(code) {
     const r = transpile(code);
@@ -34,7 +34,7 @@ export class Runtime {
     this.stop();
     const r = this.compile(code);
     if (r.error) { this.state = 'error'; return r; }
-    this.hw.resetMCU(); this.vt = 0; this.timers = []; this.lastError = null; this.serialLine = ''; this.serialIn = '';
+    this.hw.resetMCU(); this.vt = 0; this.cpuUs = 0; this.timers = []; this.lastError = null; this.serialLine = ''; this.serialIn = '';
     const gen = ++this.gen; this.state = 'running';
     this.out.sys('Upload complete. Hard resetting via RTS pin…'); // before the sketch prints anything, like a real upload
     let prog;
@@ -63,7 +63,8 @@ export class Runtime {
     this.out.sys(`Runtime error${line ? ' on line ' + line : ''}: ${msg}`, 'error');
     this.out.onError && this.out.onError(this.lastError);
   }
-  sleep(ms) { return new Promise(res => this.timers.push({ due: this.vt + Math.max(0, +ms || 0), res })); }
+  // cpuUs: time the sketch spent busy (polling digitalRead/micros) since it last slept; delay() starts after it
+  sleep(ms) { const due = this.vt + this.cpuUs / 1000 + Math.max(0, +ms || 0); this.cpuUs = 0; return new Promise(res => this.timers.push({ due, res })); }
 
   // Advance virtual time by `ms`, waking the sketch whenever its delay() ends. `step(sec)` moves physics.
   async advance(ms, step) {
@@ -184,6 +185,29 @@ function makeApi(rt) {
     return 0;
   }
 
+  // DHT22 read by hand (bit-banged): after the ESP32 holds DATA LOW for >= 0.5 ms and lets go, the simulated sensor
+  // plays its answer on the line: HIGH 30 us, LOW 80, HIGH 80, then 40 bits of LOW 50 + HIGH 27 (0) or 70 (1), LOW 50.
+  const nowUs = () => rt.vt * 1000 + rt.cpuUs;
+  const lowAt = {};
+  let dhtTx = null, dhtProbe = null;
+  const dhtLine = p => hw.gpioOn('dht.DATA') === p && hw.vcc('dht') >= 3;
+  function dhtStart(p) {
+    const h = Math.max(0, Math.min(999, Math.round((world.hum + noise(0.3)) * 10)));
+    const tt = Math.round(Math.min(80, world.temp + noise(0.08)) * 10), ta = Math.min(0x7fff, Math.abs(tt));
+    const b = [h >> 8, h & 255, (ta >> 8) | (tt < 0 ? 0x80 : 0), ta & 255]; b.push((b[0] + b[1] + b[2] + b[3]) & 255);
+    if (Math.random() < (hw.dhtFail || 0)) b[1 + Math.floor(Math.random() * 3)] ^= 1 << Math.floor(Math.random() * 8);  // pump noise: one bit flipped, bad checksum
+    const seg = [[1, 30], [0, 80], [1, 80]];
+    for (let i = 0; i < 40; i++) seg.push([0, 50], [1, (b[i >> 3] >> (7 - (i & 7))) & 1 ? 70 : 27]);
+    seg.push([0, 50]);
+    dhtTx = { p, t0: nowUs(), seg };
+  }
+  function dhtLevel(p) {
+    if (!dhtTx || dhtTx.p !== p) return null;
+    let t = nowUs() - dhtTx.t0;
+    for (const [v, d] of dhtTx.seg) { if (t < d) return v; t -= d; }
+    dhtTx = null; return null;
+  }
+
   const GARBLE = '▒#%&@$¥§¶ÞßøЖЯ±¤¿ÆΩ';
   class LiquidCrystal_I2C {
     constructor(addr = 0x27, cols = 16, rows = 2) { this.addr = addr; this.cols = cols; this.rowsN = rows; }
@@ -277,12 +301,16 @@ function makeApi(rt) {
     WiFi: { begin() { warnOnce('wifi', '[sim] Wi-Fi is not simulated; pretending to be connected.'); }, status: () => 3, mode() { }, disconnect() { }, localIP: () => '192.168.4.2', RSSI: () => -55 },
     pinMode(p, m) {
       if (!pin(p)) return;
+      if (m !== 3 && mcu.mode[p] === 'OUTPUT' && !mcu.level[p] && lowAt[p] != null && nowUs() - lowAt[p] >= 500) { if (dhtLine(p)) dhtStart(p); else dhtProbe = { p, t0: nowUs() }; }
+      if (m === 3 && !mcu.level[p] && (mcu.mode[p] !== 'OUTPUT' || lowAt[p] == null)) lowAt[p] = nowUs();
+      if (m !== 3) lowAt[p] = null;
       if (m === 3) { if (INPUT_ONLY.includes(p)) warnOnce('io' + p, `[sim] GPIO${p} is input-only; pinMode(OUTPUT) has no effect.`); else { mcu.mode[p] = 'OUTPUT'; mcu.level[p] = mcu.level[p] || 0; } }
       else { mcu.mode[p] = 'INPUT'; mcu.pull = mcu.pull || {}; mcu.pull[p] = m === 5 ? 'up' : m === 9 ? 'down' : null; }
     },
     digitalWrite(p, v) {
       if (!pin(p)) return;
       if (mcu.mode[p] !== 'OUTPUT') { warnOnce('dw' + p, `[sim] digitalWrite(${p}) without pinMode(${p}, OUTPUT): the pin does not change.`); return; }
+      if (v) lowAt[p] = null; else if (mcu.level[p] || lowAt[p] == null) lowAt[p] = nowUs();
       level(p, v);
     },
     MSBFIRST: 1, LSBFIRST: 0,
@@ -305,7 +333,13 @@ function makeApi(rt) {
     },
     digitalRead(p) {
       const id = pin(p); if (!id) return 0;
+      rt.cpuUs += 1;   // a digitalRead takes about 1 us on an ESP32
       if (mcu.mode[p] === 'OUTPUT') return mcu.level[p] ? 1 : 0;
+      const d = dhtLevel(p); if (d != null) return d;
+      if (dhtProbe && dhtProbe.p === p) {   // a DHT start signal on a pin with no powered DHT22 on it
+        if (nowUs() - dhtProbe.t0 < 1000) warnOnce('dht' + p, `[sim] DHT on GPIO${p}: no sensor answered (check the DATA wire and power).`);
+        dhtProbe = null;
+      }
       const v = hw.netV(id);
       if (v == null) { const pl = mcu.pull && mcu.pull[p]; return pl === 'up' ? 1 : pl === 'down' ? 0 : (Math.random() < 0.5 ? 1 : 0); }
       return v > 1.65 ? 1 : 0;
@@ -324,7 +358,7 @@ function makeApi(rt) {
     tone(p, f, d) { setOut(p, 1); if (d) rt.sleep(d).then(() => { mcu.level[p] = 0; }); }, noTone(p) { setOut(p, 0); },
     ledcSetup() { }, ledcAttachPin(p, ch) { ledcCh[ch] = p; setOut(p, 0); }, ledcAttach(p) { setOut(p, 0); return true; },
     ledcWrite(pc, duty) { const p = ledcCh[pc] ?? pc; setOut(p, duty > 0); }, ledcWriteTone(pc, f) { const p = ledcCh[pc] ?? pc; setOut(p, f > 0); },
-    millis: () => Math.floor(rt.vt), micros: () => Math.floor(rt.vt * 1000),
+    millis: () => Math.floor(rt.vt + rt.cpuUs / 1000), micros: () => { rt.cpuUs += 0.25; return Math.floor(rt.vt * 1000 + rt.cpuUs); },
     delay: ms => rt.sleep(ms), delayMicroseconds: us => rt.sleep(us / 1000), yield() { },
     map: (x, a, b, c, d) => Math.trunc((x - a) * (d - c) / (b - a) + c),
     constrain: (x, a, b) => Math.min(b, Math.max(a, x)), min: Math.min, max: Math.max, abs: Math.abs, fabs: Math.abs, sq: x => x * x,
@@ -334,6 +368,9 @@ function makeApi(rt) {
     F: s => s,
     __S: (v, f) => fmtNum(v, f),
     __int: v => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; },
+    __u8: v => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) & 255 : 0; },
+    // a C++ reference parameter (float &t): reads and writes go through get/set to the caller's variable
+    __ref: (get, set) => ({ get v() { return get(); }, set v(x) { set(x); } }),
     __g: () => { if (++rt.iter > 200000) throw new Error('A loop ran 200000 times without delay(). On a real ESP32 the watchdog would reset the board here.'); },
   };
   return api;

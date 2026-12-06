@@ -44,11 +44,11 @@
 //   cal       show the saved values                     reset     back to the defaults in this code
 // When the container is ready, go back to the normal sketch.
 
-// Board: ESP32 Dev Module. Libraries: dhtESP32-rmt, LiquidCrystal I2C, Adafruit PWM Servo Driver.
+// Board: ESP32 Dev Module. Libraries: LiquidCrystal I2C, Adafruit PWM Servo Driver (the DHT22 is read without a library).
 // LED indicators: 5 RGB LEDs on the PCA9685 servo shield (I2C 0x40, SDA 18 / SCL 23).
 // Tank level: HC-SR04 ultrasonic sensor above the tank.
 #include <Wire.h>
-#include <dhtESP32-rmt.h>   // reads the DHT22 with the ESP32's RMT hardware: no interrupts turned off
+// DHT22: read by this sketch itself (readDHT22 below), no DHT library, like the main sketch.
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>         // ESP32 flash storage for the calibration
 #include <Adafruit_PWMServoDriver.h>
@@ -403,6 +403,42 @@ void handleSerial() {
 
 // ================= setup =================
 
+// ---- DHT22, read directly (no library), the same code as the main sketch ----
+// The ESP32 pulls the data line LOW for 2 ms ("start"), then lets go. The DHT22 answers LOW 80 us, HIGH 80 us,
+// then sends 40 bits: each bit is LOW ~50 us, then HIGH ~27 us for a 0 or ~70 us for a 1. The last byte is a checksum.
+// Returns 0 = OK, 3 = no answer, 4 = no answer to start, 6 = bad checksum, 7 = too few bits.
+#define DHT_OK 0
+
+bool waitFor(int level, unsigned long timeoutUs) {
+  unsigned long t0 = micros();
+  while (digitalRead(DHT_PIN) != level) {
+    if (micros() - t0 > timeoutUs) return false;
+  }
+  return true;
+}
+
+uint8_t readDHT22(float &t, float &h) {
+  uint8_t data[5] = {0, 0, 0, 0, 0};
+  pinMode(DHT_PIN, OUTPUT);
+  digitalWrite(DHT_PIN, LOW);
+  delay(2);                                  // start signal
+  pinMode(DHT_PIN, INPUT_PULLUP);            // let go: the pull-ups take the line HIGH
+  if (!waitFor(LOW, 200))  return 4;         // the DHT22 answers by pulling LOW within ~40 us
+  if (!waitFor(HIGH, 150)) return 3;
+  if (!waitFor(LOW, 150))  return 3;
+  for (int i = 0; i < 40; i++) {
+    if (!waitFor(HIGH, 100)) return 7;
+    unsigned long rise = micros();
+    if (!waitFor(LOW, 150)) return 7;
+    if (micros() - rise > 48) data[i / 8] |= 0x80 >> (i % 8);   // long HIGH = 1
+  }
+  if ((uint8_t)(data[0] + data[1] + data[2] + data[3]) != data[4]) return 6;
+  h = ((data[0] << 8) | data[1]) / 10.0;
+  float temp = (((data[2] & 0x7F) << 8) | data[3]) / 10.0;
+  t = (data[2] & 0x80) ? -temp : temp;       // top bit = below 0 C
+  return DHT_OK;
+}
+
 void setup() {
   Serial.begin(115200);
   // built-in pull resistor towards "no flame": a loose DO wire reads "no flame" instead of random on/off
@@ -413,7 +449,7 @@ void setup() {
   relayWrite(RELAY_SPR, false);   // released = OFF
   relayWrite(RELAY_REF, false);
   pinMode(BUZZER_PIN, OUTPUT);
-  pinMode(DHT_PIN, INPUT);        // needed: without it the DHT22 library hears nothing on pin 4 (error 3)
+  pinMode(DHT_PIN, INPUT_PULLUP); // DHT22 data line: idles HIGH (module pull-up + the ESP32's own)
   digitalWrite(BUZZER_PIN, LOW);
   analogReadResolution(12);
 
@@ -483,7 +519,7 @@ void loop() {
   if (now - lastDht >= 2000 && now - lastRelaySwitch >= 500) {
     lastDht = now;
     float dhtT = 0, dhtH = 0;
-    if (read_dht(dhtT, dhtH, DHT_PIN, DHT22) == DHT_OK) {
+    if (readDHT22(dhtT, dhtH) == DHT_OK) {
       if (dhtFails >= 3) Serial.println("TEST: DHT22 reading again");
       rawTemp = dhtT; humidity = dhtH; dhtFails = 0;
       if (!haveTemp) { haveTemp = true; roomTemp = dhtT + tempOffset; }
@@ -492,7 +528,6 @@ void loop() {
     }
     else {
       dhtFails++;                       // pump noise spoils the odd read: keep the last good value
-      pinMode(DHT_PIN, INPUT);          // set the pin up again in case pump noise upset it
     }
     if (dhtFails == 3) Serial.println("TEST: DHT22 gives no reading. Check: GND -> GND rail, VCC -> 3V3 rail, DAT -> GPIO4.");
     if (dhtFails > 0 && dhtFails % 15 == 0)

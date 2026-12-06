@@ -127,7 +127,9 @@ record it again, open the workbench with the Browser visible and run, in the con
   while a flame keeps DO LOW, so a window then needs DO LOW at least 30 % of the time. So a flame is seen during a refill
   too, and the sprinkler sprays continuously (one volume after the other) until the fire is out. GPIO27 uses the
   ESP32's pull-up, so a loose DO wire reads "no flame".
-- **Heat**: the DHT22 reads 38 °C or more, so a hot room (33-35 °C) is not a fire.
+- **Heat**: the DHT22 reads 38 °C or more, so a hot room (33-35 °C) is not a fire. Only while the DHT22 answers: after
+  3 failed reads in a row the LCD shows `T:--C` and heat no longer counts (the flame sensor still does).
+- **DHT22** is read by the sketch itself (`readDHT22`, no library): the DHT22 library kept crashing on the real build.
 - The LCD says why: `FIRE` = flame, `HOT` = heat only. Top right `F..%` = how much of the last 0.25 s the flame
   sensor said "flame" (0% with no fire); if not, turn its blue knob down until its LED is off and shade it from
   sunlight, lamps and the red LEDs.
@@ -164,7 +166,8 @@ holds the gas reading while spraying, and holds the fire class while spraying an
 
 | Library | Class | Notes |
 |---|---|---|
-| dhtESP32-rmt (main sketch) | `read_dht(t, h, pin, DHT22)` | fills `t` and `h`, returns `DHT_OK` (0) or an error code (3 = no answer when not wired, 6 = checksum) |
+| (none: DHT22 read by hand) | `readDHT22(t, h)` in the sketches | the start pulse, the 40-bit answer and the checksum are simulated on the pin itself, so `digitalRead`/`micros` polling works; 4 = no answer when not wired, 6 = checksum (pump noise) |
+| dhtESP32-rmt | `read_dht(t, h, pin, DHT22)` | fills `t` and `h`, returns `DHT_OK` (0) or an error code (3 = no answer when not wired, 6 = checksum) |
 | DHT sensor library | `DHT dht(pin, DHT22)` | `readTemperature()`, `readHumidity()`; `NaN` when not wired |
 | LiquidCrystal I2C | `LiquidCrystal_I2C lcd(0x27, 20, 4)` | `init`, `backlight`, `clear`, `setCursor`, `print`; the backpack answers at 0x27 |
 | (core) | `shiftOut(data, clock, MSBFIRST, byte)` | clocks the 74HC595 chain bit by bit; pulse LATCH to show the result |

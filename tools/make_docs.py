@@ -387,7 +387,8 @@ relay and reports on an LCD, five RGB LEDs and a buzzer.</p>
 <ul>
 <li><b>Two sources of fire evidence.</b> A flame counts when the IR sensor sees it in 2 of the last four 0.25 s
 windows (a stricter rule while a pump runs, because pump noise pulls the line low). Heat alone counts when the DHT22
-reads 38 °C or more, above any normal room temperature.</li>
+reads 38 °C or more, above any normal room temperature, and only while the DHT22 answers (after 3 failed reads
+the LCD shows T:--C and heat stops counting).</li>
 <li><b>Specific water volume.</b> Each class sprays its own volume at {t['PUMP_ML_PER_S']} mL/s; while the fire is
 still there the next volume follows, so the pump runs until it is out (every spray lasts at least 3 s and stops 3 s
 after the fire is gone). It also stops at 10 % tank so the pump stays under water, and may start again above 15 %.</li>
@@ -454,7 +455,8 @@ real-build tests to the same GDrive folder.</p>
 <tr><td><code>source/fire_guard_dry_test.ino</code></td><td>Dry-test sketch (hardware test without water)</td></tr>
 <tr><td><code>fire-guard-demo.webm</code> (from the project's <code>media</code> folder)</td><td>Video of the simulation</td></tr>
 <tr><td>(your recording)</td><td>Video of the real-build testing</td></tr></table>
-<p>Board: ESP32 Dev Module. Libraries: dhtESP32-rmt, LiquidCrystal I2C, Adafruit PWM Servo Driver.</p>
+<p>Board: ESP32 Dev Module. Libraries: LiquidCrystal I2C, Adafruit PWM Servo Driver. The DHT22 is read by the sketch
+itself (readDHT22, no library).</p>
 
 <h2 id="code" class="pb">7. Source code: main sketch</h2>
 <pre>{html.escape(main_code)}</pre>
