@@ -274,16 +274,16 @@ def architecture():
         y = 50 + k * 112
         blk(40, y, 220, 76, t, sub)
         arrow(260, y + 38, 360, y + 38)
-    logic = [('Fire detection', ['flame (2 of 4 windows) OR heat', '≥ 8 °C above room and ≥ 36 °C']),
+    logic = [('Fire detection', ['flame (2 of 4 windows)', 'OR DHT22 at 38 °C or more']),
              ('Fire classification', ['LOW / MODERATE / HIGH /', 'VERY HIGH / EXTREME by °C']),
              ('Gas / fume state', ['normal / gas / fire', '(MQ-2 0.5 V above clean air)']),
-             ('Tank level + refill control', ['median of 5 echoes → % and mL', 'refill at ≤ 30 %, stop at 95 %'])]
+             ('Tank level + refill control', ['median of 5 echoes → % and mL', 'refill ≤ 30 % → 95 %, also during a fire'])]
     for k, (t, sub) in enumerate(logic):
         y = 50 + k * 112
         blk(360, y, 380, 76, t, sub, '#fff7e8')
     g.add('<rect x="350" y="42" width="400" height="430" rx="12" fill="none" stroke="#c58a1a" stroke-width="2" stroke-dasharray="7 5"/>')
     outs = [('Relay CH1 → sprinkler pump', ['sprays 30–150 mL by fire class', 'repeats while the fire lasts']),
-            ('Relay CH2 → refill pump', ['refills the tank', '90 s safety time-out']),
+            ('Relay CH2 → refill pump', ['refills the tank', 'stops if the level does not rise']),
             ('20×4 LCD (I2C bus 0)', ['pump states, tank % and mL,', 'temperature, fire class, before/peak/after']),
             ('5 RGB LEDs via PCA9685 (bus 1)', ['sprinkler, refill, tank,', 'fire class, fume']),
             ('Buzzer (GPIO19)', ['fast: fire   slow: gas'])]
@@ -387,9 +387,10 @@ relay and reports on an LCD, five RGB LEDs and a buzzer.</p>
 <ul>
 <li><b>Two sources of fire evidence.</b> A flame counts when the IR sensor sees it in 2 of the last four 0.25 s
 windows (a stricter rule while a pump runs, because pump noise pulls the line low). Heat alone counts when the DHT22
-is 8 °C above the room temperature the firmware learns, and at least 36 °C, so a hot room is not a fire.</li>
+reads 38 °C or more, above any normal room temperature.</li>
 <li><b>Specific water volume.</b> Each class sprays its own volume at {t['PUMP_ML_PER_S']} mL/s; while the fire is
-still there the next volume follows, so the pump runs until it is out.</li>
+still there the next volume follows, so the pump runs until it is out (every spray lasts at least 3 s and stops 3 s
+after the fire is gone). It also stops at 10 % tank so the pump stays under water, and may start again above 15 %.</li>
 <li><b>Level shifting.</b> Resistor dividers (10k/20k, 1k/2k) bring the 5 V MQ-2 and HC-SR04 signals to 3.3 V.</li>
 <li><b>Two I2C buses.</b> The LCD (0x27) and the PCA9685 LED driver (0x40) use separate buses, so pump noise on one
 cannot freeze the other, and the firmware re-initialises both after every relay click.</li>
@@ -398,7 +399,8 @@ joined. Flyback diodes and capacitors absorb motor spikes.</li>
 <li><b>Reliable tank level.</b> The HC-SR04 is {t['TANK_EMPTY_CM']} cm above the water at 0 % (water just covers the
 pump, so the pump never runs dry and never sits in the beam) and {t['TANK_FULL_CM']} cm at 100 %: {usable:.1f} cm,
 about {t['TANK_FULL_ML']} mL usable. The level is the median of 5 quick echoes, which ignores stray echoes off the
-bottle wall, tube and wire. Refill starts at {t['REFILL_START']} % and stops at {t['REFILL_STOP']} %.</li>
+bottle wall, tube and wire. Refill starts at {t['REFILL_START']} % and stops at {t['REFILL_STOP']} %, also while the
+sprinkler sprays; it stops and retries later if the level does not rise within 90 s.</li>
 <li><b>Standalone.</b> Calibration is in the code and in the ESP32's flash, so the system runs from the powerbank
 without a Serial Monitor.</li>
 </ul>
@@ -417,7 +419,7 @@ without a Serial Monitor.</li>
 <table><tr><th>LED</th><th>States</th></tr>
 <tr><td>Sprinkler pump</td><td>{sw('blue')} standby &nbsp; {sw('green')} spraying</td></tr>
 <tr><td>Refill pump</td><td>off when not refilling; while refilling {sw('red')} up to 1/3 &nbsp; {sw('blue')} up to 2/3 &nbsp; {sw('green')} nearly full</td></tr>
-<tr><td>Tank level</td><td>{sw('red')} empty (≤ 5 %) &nbsp; {sw('orange')} almost empty (&lt; 35 %) &nbsp; {sw('blue')} half (&lt; 80 %) &nbsp; {sw('green')} full</td></tr>
+<tr><td>Tank level</td><td>{sw('red')} empty (≤ 5 %) &nbsp; {sw('orange')} almost empty (&lt; 35 %) &nbsp; {sw('blue')} half (&lt; 65 %) &nbsp; {sw('green')} full</td></tr>
 <tr><td>Fume sensor</td><td>{sw('green')} normal &nbsp; {sw('orange')} gas &nbsp; {sw('red')} fire</td></tr>
 <tr><td>Buzzer</td><td>fast beeps for a flame or MODERATE and above, slow beeps for gas</td></tr></table>
 <h3>LCD (20×4)</h3>
@@ -452,7 +454,7 @@ real-build tests to the same GDrive folder.</p>
 <tr><td><code>source/fire_guard_dry_test.ino</code></td><td>Dry-test sketch (hardware test without water)</td></tr>
 <tr><td><code>fire-guard-demo.webm</code> (from the project's <code>media</code> folder)</td><td>Video of the simulation</td></tr>
 <tr><td>(your recording)</td><td>Video of the real-build testing</td></tr></table>
-<p>Board: ESP32 Dev Module. Libraries: DHT sensor library, LiquidCrystal I2C, Adafruit PWM Servo Driver.</p>
+<p>Board: ESP32 Dev Module. Libraries: dhtESP32-rmt, LiquidCrystal I2C, Adafruit PWM Servo Driver.</p>
 
 <h2 id="code" class="pb">7. Source code: main sketch</h2>
 <pre>{html.escape(main_code)}</pre>
