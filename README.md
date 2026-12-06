@@ -127,11 +127,11 @@ record it again, open the workbench with the Browser visible and run, in the con
   while a flame keeps DO LOW, so a window then needs DO LOW at least 30 % of the time. So a flame is seen during a refill
   too, and the sprinkler sprays continuously (one volume after the other) until the fire is out. GPIO27 uses the
   ESP32's pull-up, so a loose DO wire reads "no flame".
-- **Heat**: 8 °C above the room's own temperature (learned slowly while there is no fire) and at least 36 °C, so a
-  hot room or a warm box is not a fire.
-- The LCD says why: `FIRE` = flame, `HOT` = heat only. Top right `F..%` = how much of the last second the flame
-  sensor said "flame" (0% with no fire). At power-on it warns `FLAME SENSOR ON ..%` if the sensor already says flame:
-  turn its blue knob down until its LED is off and shade it from sunlight, lamps and the red LEDs.
+- **Heat**: the DHT22 reads 38 °C or more, so a hot room (33-35 °C) is not a fire.
+- The LCD says why: `FIRE` = flame, `HOT` = heat only. Top right `F..%` = how much of the last 0.25 s the flame
+  sensor said "flame" (0% with no fire); if not, turn its blue knob down until its LED is off and shade it from
+  sunlight, lamps and the red LEDs.
+- The refill pump also runs during a fire, so the tank is topped up while the sprinkler sprays.
 
 ## The tank and the water volume
 
@@ -164,6 +164,7 @@ holds the gas reading while spraying, and holds the fire class while spraying an
 
 | Library | Class | Notes |
 |---|---|---|
+| dhtESP32-rmt (main sketch) | `read_dht(t, h, pin, DHT22)` | fills `t` and `h`, returns `DHT_OK` (0) or an error code (3 = no answer when not wired, 6 = checksum) |
 | DHT sensor library | `DHT dht(pin, DHT22)` | `readTemperature()`, `readHumidity()`; `NaN` when not wired |
 | LiquidCrystal I2C | `LiquidCrystal_I2C lcd(0x27, 20, 4)` | `init`, `backlight`, `clear`, `setCursor`, `print`; the backpack answers at 0x27 |
 | (core) | `shiftOut(data, clock, MSBFIRST, byte)` | clocks the 74HC595 chain bit by bit; pulse LATCH to show the result |

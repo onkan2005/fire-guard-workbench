@@ -144,7 +144,7 @@ export async function run(only = SECTIONS) {
       // wet sensors: a short flare must not make the sprinkler chatter, and the fire class holds while things are wet
       fg.world.tank = 80; const sprayed0 = fg.world.totalSprayL; let hotStart = false;
       for (let i = 0; i < 14 && !hotStart; i++) { fg.world.temp = 50; await sim(250); if (out().sprPump) hotStart = true; }
-      ok('Hot room (50 °C, 22 °C above the room): sprinkler starts', hotStart);
+      ok('Hot room (50 °C, over the 38 °C heat limit): sprinkler starts', hotStart);
       const clsHot = litIn('FIRE').join();
       fg.world.temp = 28; await sim(1200);
       ok('Fire class held while spraying', litIn('FIRE').join() === clsHot && clsHot !== '', `${clsHot} → ${litIn('FIRE')}`);
@@ -547,7 +547,9 @@ void loop() { delay(1000); }
       }
       { // siphon: after a spray the sprinkler tube keeps draining the tank with the pump off; the air hole stops it
         const pumpsOffAfterSpray = async () => {
-          fg.world.reset(); fg.world.tank = 90; fg.rt.stop(); await wait(50); await fg.run(); await fg.simulate(3000);
+          // full tank: the spray (it keeps going 3 s after the fire is gone) must not leave the level near the 30 % refill
+          // start, or the refill pump fills the tank while the siphon is being measured
+          fg.world.reset(); fg.world.tank = 100; fg.rt.stop(); await wait(50); await fg.run(); await fg.simulate(3000);
           fg.world.ignite(); await fg.simulate(1500); fg.world.extinguish();
           let off = 0; for (let i = 0; i < 160 && off < 12; i++) { await fg.simulate(250); off = (o().sprPump || o().refPump) ? 0 : off + 1; }
           fg.world.tank = 95; const t0 = fg.world.tank, s0 = fg.world.siphonedL; await fg.simulate(10000); return { drop: t0 - fg.world.tank, ml: (fg.world.siphonedL - s0) * 1000 };

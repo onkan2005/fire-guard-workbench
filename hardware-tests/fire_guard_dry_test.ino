@@ -44,11 +44,11 @@
 //   cal       show the saved values                     reset     back to the defaults in this code
 // When the container is ready, go back to the normal sketch.
 
-// Board: ESP32 Dev Module. Libraries: DHT sensor library, LiquidCrystal I2C, Adafruit PWM Servo Driver.
+// Board: ESP32 Dev Module. Libraries: dhtESP32-rmt, LiquidCrystal I2C, Adafruit PWM Servo Driver.
 // LED indicators: 5 RGB LEDs on the PCA9685 servo shield (I2C 0x40, SDA 18 / SCL 23).
 // Tank level: HC-SR04 ultrasonic sensor above the tank.
 #include <Wire.h>
-#include <DHT.h>
+#include <dhtESP32-rmt.h>   // reads the DHT22 with the ESP32's RMT hardware: no interrupts turned off
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>         // ESP32 flash storage for the calibration
 #include <Adafruit_PWMServoDriver.h>
@@ -183,7 +183,6 @@ unsigned long lastResync = 0;
 String lcdShown[4];
 int ledNow[15];                  // what each PCA9685 channel shows (0..255), so only changes are sent
 
-DHT dht(DHT_PIN, DHT22);
 LiquidCrystal_I2C lcd(0x27, 20, 4);
 Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver(0x40, Wire1);  // servo shield on its own I2C bus (Wire1), the LCD keeps 21/22
 
@@ -219,10 +218,9 @@ void setRGB(int led, const int c[]) {
   }
 }
 
-// Set the LED board up again and resend every colour (noise can scramble it: all LEDs white).
+// Resend every colour (noise can scramble the LED board: all LEDs white).
+// No pwm.begin() here: restarting the board would blink every LED off.
 void pcaResync() {
-  pwm.begin();
-  pwm.setPWMFreq(1000);           // 1 kHz: no visible flicker
   for (int ch = 0; ch < 15; ch++) setChannel(ch, ledNow[ch]);
 }
 
@@ -415,6 +413,7 @@ void setup() {
   relayWrite(RELAY_SPR, false);   // released = OFF
   relayWrite(RELAY_REF, false);
   pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(DHT_PIN, INPUT);        // needed: without it the DHT22 library hears nothing on pin 4 (error 3)
   digitalWrite(BUZZER_PIN, LOW);
   analogReadResolution(12);
 
@@ -423,14 +422,15 @@ void setup() {
   tankEmptyCm = prefs.getFloat("tankEmpty", TANK_EMPTY_CM);
   tankFullCm = prefs.getFloat("tankFull", TANK_FULL_CM);
 
-  dht.begin();
-  Wire.begin(21, 22);             // LCD on the ESP32's own I2C pins: SDA 21, SCL 22
+  Wire.begin(21, 22);            // LCD on the ESP32's own I2C pins: SDA 21, SCL 22
   Wire.setClock(50000);           // 50 kHz: slower but much less upset by pump noise
   lcd.init();
   lcd.backlight();
   Wire1.begin(18, 23);            // second I2C bus for the servo shield: SDA 18, SCL 23
   Wire1.setClock(50000);
   for (int ch = 0; ch < 15; ch++) ledNow[ch] = 0;
+  pwm.begin();                    // set the LED board up once
+  pwm.setPWMFreq(1000);           // 1 kHz: no visible flicker
   pcaResync();                    // all LEDs off
 
   // why did the ESP32 (re)start? A BROWNOUT right when a pump starts means the pumps pull the 5 V down.
@@ -479,19 +479,24 @@ void loop() {
   flameReads++;
   if (flameSignal()) flameLow++;
 
-  if (now - lastDht >= 2000) {          // the DHT22 needs 2 s between reads
+  // the DHT22 needs 2 s between reads; never read in the 0.5 s after a relay click (pump spike and voltage dip)
+  if (now - lastDht >= 2000 && now - lastRelaySwitch >= 500) {
     lastDht = now;
-    float t = dht.readTemperature();
-    float h = dht.readHumidity();
-    if (!isnan(t)) {
-      rawTemp = t; dhtFails = 0;
-      if (!haveTemp) { haveTemp = true; roomTemp = t + tempOffset; }
+    float dhtT = 0, dhtH = 0;
+    if (read_dht(dhtT, dhtH, DHT_PIN, DHT22) == DHT_OK) {
+      if (dhtFails >= 3) Serial.println("TEST: DHT22 reading again");
+      rawTemp = dhtT; humidity = dhtH; dhtFails = 0;
+      if (!haveTemp) { haveTemp = true; roomTemp = dhtT + tempOffset; }
       // learn the room temperature slowly, only while nothing is going on (a fire must not raise it)
-      else if (seq == SEQ_IDLE && !inFire && !hot && !flame) roomTemp += (t + tempOffset - roomTemp) * 0.02;
+      else if (seq == SEQ_IDLE && !inFire && !hot && !flame) roomTemp += (dhtT + tempOffset - roomTemp) * 0.02;
     }
-    else dhtFails++;                    // pump noise spoils the odd read: keep the last good value
-    if (!isnan(h)) humidity = h;
+    else {
+      dhtFails++;                       // pump noise spoils the odd read: keep the last good value
+      pinMode(DHT_PIN, INPUT);          // set the pin up again in case pump noise upset it
+    }
     if (dhtFails == 3) Serial.println("TEST: DHT22 gives no reading. Check: GND -> GND rail, VCC -> 3V3 rail, DAT -> GPIO4.");
+    if (dhtFails > 0 && dhtFails % 15 == 0)
+      Serial.println("TEST: DHT22 still no reading after 30 s. Unplug everything for 10 s to restart it. A diode on each pump and a 100 nF capacitor at the DHT22 stop this.");
   }
   temperature = rawTemp + tempOffset + testHeat;
 
@@ -590,7 +595,7 @@ void loop() {
   if (seq == SEQ_SPRAY || seq == SEQ_REFILL) { if (cls > heldClass) heldClass = cls; cls = heldClass; }
   else heldClass = cls;
 
-  // ---- after a relay click, or every 10 s: set the LCD and LED board up again ----
+  // ---- after a relay click, or every 10 s: set the LCD up again and resend the LED colours ----
   if ((lastRelaySwitch > lastResync && now - lastRelaySwitch >= 50) || now - lastResync >= 10000) {
     lastResync = now;
     lcdResync();
@@ -601,7 +606,7 @@ void loop() {
   setRGB(RGB_SPR, sprinkler ? GREEN : BLUE);
   if (!refill) setRGB(RGB_REF, OFF);
   else setRGB(RGB_REF, tankPct < 33 ? RED : tankPct < 66 ? BLUE : GREEN);
-  setRGB(RGB_TANK, tankPct <= 5 ? RED : tankPct < 35 ? ORANGE : tankPct < 80 ? BLUE : GREEN);
+  setRGB(RGB_TANK, tankPct <= 5 ? RED : tankPct < 35 ? ORANGE : tankPct < 65 ? BLUE : GREEN);
   if (cls == 0) setRGB(RGB_FIRE, OFF);
   else if (cls == 1) setRGB(RGB_FIRE, GREEN);
   else if (cls == 2) setRGB(RGB_FIRE, BLUE);
@@ -617,7 +622,7 @@ void loop() {
 
   // ---- LCD ----
   String classNames[] = {"NONE", "LOW", "MODERATE", "HIGH", "VERY HIGH", "EXTREME"};
-  String tankName = tankPct <= 5 ? "EMPTY" : tankPct < 35 ? "NEAR EMPTY" : tankPct < 80 ? "HALF" : "FULL";
+  String tankName = tankPct <= 5 ? "EMPTY" : tankPct < 35 ? "NEAR EMPTY" : tankPct < 65 ? "HALF" : "FULL";
   int fp = flamePct > 99 ? 99 : flamePct;
   lcdLine(0, String("SPR:") + (sprinkler ? "ON " : "OFF") + " REF:" + (refill ? "ON " : "OFF") + " F" + String(fp) + "%");
   lcdLine(1, "TANK:" + String(tankPct) + "% " + tankName + (fakeTank ? "*" : ""));

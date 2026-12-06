@@ -26,8 +26,8 @@ sprinkler, refill, tank, fire class and fume states. An active buzzer beeps on f
 Keywords: logic code sketch detect detection fire class threshold heat flame decide algorithm hot
 A FIRE needs a flame or heat. FLAME: the flame sensor's DO goes LOW. With the pumps off, a short LOW blink counts (a
 lighter makes it blink) in at least 2 of the last four 0.25 s windows. With a pump running, pump noise gives short
-LOW spikes, so a window must be LOW at least 30 % of the time. HEAT: 8 °C above the room's own learned temperature AND
-at least 36 °C, so a hot room (33-35 °C) is not a fire. The LCD shows "FIRE" for a flame and "HOT" for heat only.
+LOW spikes, so a window must be LOW at least 30 % of the time. HEAT: the DHT22 reads 38 °C or more, so a hot room
+(33-35 °C) is not a fire. The refill pump also runs during a fire, so the tank is topped up while the sprinkler sprays. The LCD shows "FIRE" for a flame and "HOT" for heat only.
 Fire classes by temperature: LOW below 45 °C (green), MODERATE from 45 °C (blue), HIGH from 55 °C (yellow), VERY HIGH
 from 65 °C (orange), EXTREME from 75 °C (red). Water sprayed per class: 30, 60, 90, 120, 150 mL. While the fire is
 still there the next volume follows straight away, so the pump keeps running until it is out. Wet sensors get 5 s
@@ -40,7 +40,7 @@ through dividers. Pins used: GPIO4 DHT22, GPIO34 MQ-2 (through the divider), GPI
 GPIO35 HC-SR04 ECHO (through the echo divider), GPIO16 relay IN1 (sprinkler), GPIO17 relay IN2 (refill), GPIO19
 buzzer, GPIO21/22 LCD SDA/SCL, GPIO18/23 servo shield SDA/SCL (second I2C bus, Wire1). Its 3V3, 5V and GND pins
 feed the breadboard rails. It is powered and programmed over USB (board "ESP32 Dev Module" in the Arduino IDE;
-libraries: DHT sensor library, LiquidCrystal I2C, Adafruit PWM Servo Driver). A 38-pin DevKit is too wide for one
+libraries: dhtESP32-rmt by junkfix, LiquidCrystal I2C, Adafruit PWM Servo Driver). A 38-pin DevKit is too wide for one
 breadboard, so in the control box it straddles the gap between two breadboards.
 
 ## Breadboard and power rails {rail}
@@ -58,7 +58,11 @@ fire temperatures on the LCD. Wiring: VCC to 3V3, GND to GND, DAT to GPIO4. Powe
 + OUT -. It is factory calibrated (about ±0.5 °C). Only calibrate if a trusted thermometer disagrees by more than
 about 1 °C: put both side by side for 10 minutes, then type "temp 29.5" (the thermometer's reading) in the Serial
 Monitor at 115200 baud, line ending Newline; "reset" removes the offset. Mount it under a drip shield so the
-sprinkler cannot wet it. "nan" or no reading usually means a loose DAT wire or wrong pin order.
+sprinkler cannot wet it. The sketches read it with the dhtESP32-rmt library (ESP32 RMT hardware, no crash from
+pump noise). "DHT22: no reading" in the Serial Monitor, or T stuck at 28 °C / H at 60 % (the start values), means
+a loose DAT wire, wrong pin order, or a bare 4-pin sensor with no 10k pull-up from DATA to 3.3 V (this library
+does not use the ESP32's internal pull-up). Cutting power for 10 s un-sticks a DHT22 that locked up after a
+power dip. hardware-tests/dht_check shows the exact error.
 
 ## MQ-2 gas and smoke sensor {mq2}
 Keywords: mq2 mq-2 gas smoke fumes fume sensor lpg analog ao heater warm up ppm
@@ -192,5 +196,5 @@ Nothing works: check the ESP32 is powered (USB) and the GND rail is shared, incl
 JD-VCC jumper, battery charge, NO (not NC) terminals, IN1/IN2 on GPIO16/17. Pump always runs: NC instead of NO, or IN
 held LOW. LCD blank: contrast screw, SDA/SCL swap, address 0x27/0x3F, 5 V. Fake fires: flame sensor knob too
 sensitive (LCD F..% not 0), sunlight on the sensor, or the MQ-2 still warming up. Wrong water level: echo divider,
-sensor not level, recalibrate with empty / full. Sensor reads nan: loose data wire or wrong pin order. In the app, use
+sensor not level, recalibrate with empty / full. DHT22 no reading or stuck at 28 °C: loose data wire, wrong pin order or no pull-up. In the app, use
 the Tests page for the dry test before adding water, and the Inspect view to see live voltages on every pin.

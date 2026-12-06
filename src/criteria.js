@@ -22,7 +22,7 @@ export const GROUPS = [
     ['D7', 'Job roles assigned to each team member', 'Fill in your team\'s roles (not something the code can check).', false],
   ]],
   ['Sprinkler pump and fire classes', [
-    ['S1', 'A motor turns the sprinkler water pump ON when fire is detected and OFF again', 'A steady flame (0.5 s) or heat 8 °C above the learned room temperature (at least 36 °C) → relay K1 → sprinkler pump; it stops once the fire is gone. A hot room alone is not a fire.', true],
+    ['S1', 'A motor turns the sprinkler water pump ON when fire is detected and OFF again', 'A steady flame (0.5 s) or heat of 38 °C or more → relay K1 → sprinkler pump; it stops once the fire is gone. A hot room alone is not a fire.', true],
     ['S2', 'The sprinkler diffuses a specific water volume', 'Each fire class sprays its own volume: LOW 30, MODERATE 60, HIGH 90, VERY HIGH 120, EXTREME 150 mL (25 mL/s), repeated while the fire is still there. The dry test sprays at most 3 s.', true],
     ['S3', 'Fire classes: Low (green), Moderate (blue), High (yellow), Very High (orange), Extreme (red)', 'Fire-class LED and LCD from the fire intensity (temperature): LOW once there is a fire, then 45 / 55 / 65 / 75 °C.', true],
   ]],
@@ -33,7 +33,7 @@ export const GROUPS = [
   ]],
   ['Refill pump and water tank', [
     ['R1', 'A motor turns the refill pump ON and OFF to refill the water tank', 'Tank ≤ 30 % → relay K2 → refill pump, OFF at 95 %.', true],
-    ['R2', 'Tank level: empty (red), almost empty (orange), half empty (blue), full (green)', 'Tank LED: ≤ 5 % red, < 35 % orange, < 80 % blue, else green. (Page 11 of the brief says yellow for almost empty; page 8 says orange, which is used.)', true],
+    ['R2', 'Tank level: empty (red), almost empty (orange), half empty (blue), full (green)', 'Tank LED: ≤ 5 % red, < 35 % orange, < 65 % blue, else green. (Page 11 of the brief says yellow for almost empty; page 8 says orange, which is used.)', true],
     ['R3', 'Level while refilling: one third (red), two thirds (blue), full (green)', 'Refill LED while refilling: < 33 % red, < 66 % blue, else green.', true],
   ]],
   ['LCD module', [
