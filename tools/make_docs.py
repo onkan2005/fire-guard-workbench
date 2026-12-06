@@ -25,8 +25,9 @@ TEAM = [
 
 # ---------------------------------------------------------------- schematic ---------------------------------------------
 class Svg:
-    def __init__(self):
+    def __init__(self, fs=1.0):
         self.s = []
+        self.fs = fs   # text scale: the schematic uses bigger text so it stays readable when printed
 
     def add(self, x):
         self.s.append(x)
@@ -39,16 +40,18 @@ class Svg:
     def dot(self, x, y):
         self.add(f'<circle cx="{x}" cy="{y}" r="4" fill="#111"/>')
 
-    def text(self, x, y, t, size=13, anchor='start', bold=False, color='#111', italic=False):
+    def text(self, x, y, t, size=13, anchor='start', bold=False, color='#111', italic=False, raw=False):
+        if raw:   # this size is not scaled (subtitles inside the small boxes)
+            size = size / self.fs
         b = ' font-weight="700"' if bold else ''
         i = ' font-style="italic"' if italic else ''
-        self.add(f'<text x="{x}" y="{y}" font-size="{size}" text-anchor="{anchor}" fill="{color}"{b}{i}>{html.escape(t)}</text>')
+        self.add(f'<text x="{x}" y="{y}" font-size="{size * self.fs:g}" text-anchor="{anchor}" fill="{color}"{b}{i}>{html.escape(t)}</text>')
 
     def box(self, x, y, w, h, title, sub=''):
         self.add(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="#f4f7fb" stroke="#111" stroke-width="2"/>')
-        self.text(x + w / 2, y + 20, title, 15, 'middle', True)
+        self.text(x + w / 2, y + 21, title, 14, 'middle', True)
         if sub:
-            self.text(x + w / 2, y + 37, sub, 12, 'middle', color='#444')
+            self.text(x + w / 2, y + 38, sub, 13, 'middle', color='#444', raw=True)
 
     def res_h(self, x1, x2, y, label, above=True):
         """Resistor between x1 and x2 on a horizontal wire."""
@@ -110,7 +113,7 @@ class Svg:
 
 
 def schematic():
-    g = Svg()
+    g = Svg(1.25)
     W, H = 1800, 1180
     g.text(30, 42, 'Fire Guard: fire detection, auto-sprinkler and tank refill (circuit schematic)', 22, bold=True)
     g.text(30, 66, 'Supply flags (3V3, 5V) and ground symbols are the breadboard rails, fed by the ESP32\'s 3V3, 5V and GND pins.', 13, color='#444')
@@ -139,8 +142,8 @@ def schematic():
     g.stub(350, 295, 315, '3V3'); g.stub(350, 335, 315, 'GND')
     g.wire((510, 315), (700, 315)); g.text(605, 307, 'data', 11, 'middle', color='#444')
 
-    g.box(350, 375, 160, 100, 'IR flame sensor', 'DO LOW = flame')
-    g.pin(350, 422, 'VCC', 'l'); g.pin(350, 458, 'GND', 'l'); g.pin(510, 438, 'DO', 'r')
+    g.box(350, 375, 160, 100, 'IR flame sensor')
+    g.pin(350, 422, 'VCC', 'l'); g.pin(350, 458, 'GND', 'l'); g.pin(510, 438, 'DO (LOW = flame)', 'r')
     g.stub(350, 422, 315, '3V3'); g.stub(350, 458, 315, 'GND')
     g.wire((510, 438), (700, 438)); g.text(605, 430, 'internal pull-up', 11, 'middle', color='#444')
 
@@ -175,7 +178,7 @@ def schematic():
     g.text(1040, 288, 'I2C bus 0 (Wire)', 12, 'middle', True)
 
     # ---- right: PCA9685 + RGB LEDs ----
-    g.box(1140, 400, 200, 130, 'PCA9685 servo shield', '16-ch PWM, addr 0x40')
+    g.box(1140, 400, 200, 130, 'PCA9685 shield', 'servo shield, 16-ch, 0x40')
     g.pin(1140, 455, 'SDA', 'l'); g.pin(1140, 485, 'SCL', 'l')
     g.text(1180, 522, 'VCC', 12, 'middle'); g.text(1240, 522, 'GND', 12, 'middle')
     g.wire((1180, 530), (1180, 544)); g.pwr(1180, 544, '5V', down=True)
@@ -185,13 +188,13 @@ def schematic():
     g.pin(1340, 470, 'PWM 0–14', 'r')
     g.wire((1340, 470), (1400, 470), w=5)
     g.text(1370, 460, '15 ch', 11, 'middle', color='#444')
-    g.box(1400, 372, 290, 196, '5 × RGB LED', 'common cathode, 220 Ω on the shield')
+    g.box(1400, 372, 290, 196, '5 × RGB LED', 'common cathode, R/G/B on these channels')
     rows = [('LED 0', 'ch 0/1/2', 'sprinkler pump'), ('LED 1', 'ch 3/4/5', 'refill pump'), ('LED 2', 'ch 6/7/8', 'tank level'),
             ('LED 3', 'ch 9/10/11', 'fire class'), ('LED 4', 'ch 12/13/14', 'fume sensor')]
     for k, (a, b, c) in enumerate(rows):
         y = 432 + k * 25
         g.add(f'<circle cx="1422" cy="{y - 4}" r="7" fill="url(#rgb)" stroke="#111"/>')
-        g.text(1436, y, f'{a}  R/G/B = {b}', 12)
+        g.text(1436, y, f'{a}  {b}', 12)
         g.text(1680, y, c, 12, 'end', color='#444')
     g.pin(1690, 552, 'K', 'r'); g.wire((1690, 552), (1705, 552)); g.gnd(1705, 552)
 
@@ -212,8 +215,8 @@ def schematic():
     g.wire((1350, 810), (1390, 810), w=3); g.wire((1360, 822), (1380, 822), w=5)
     g.wire((1350, 834), (1390, 834), w=3); g.wire((1360, 846), (1380, 846), w=5)
     g.wire((1370, 846), (1370, 920))
-    g.text(1398, 826, '4 × AAA', 13, 'start', True); g.text(1398, 842, '6 V (pumps)', 12, 'start', color='#444')
-    g.text(1342, 816, '+', 14, 'end', True)
+    g.text(1338, 826, '4 × AAA', 13, 'end', True); g.text(1338, 844, '6 V (pumps)', 12, 'end', color='#444')
+    g.text(1398, 816, '+', 14, 'start', True)
     g.wire((1330, 672), (1480, 672), (1480, 778))
     g.wire((1330, 724), (1660, 724), (1660, 798))
     g.motor(1480, 800, 'Sprinkler pump'); g.motor(1660, 820, 'Refill pump')
@@ -322,8 +325,11 @@ th,td{border:1px solid #c9d0d8;padding:6px 9px;text-align:left;vertical-align:to
 vertical-align:-1px;margin-right:5px;border:1px solid #0003}pre{background:#f6f8fa;border:1px solid #d8dee4;border-radius:6px;
 padding:12px;font:11.5px/1.45 Consolas,monospace;white-space:pre-wrap;word-break:break-word}code{font-family:Consolas,monospace}
 .toc{columns:2;font-size:14px}.toc ol{margin:0}.toc a{color:#1b4f9c;text-decoration:none}ul{margin:6px 0 12px;padding-left:22px}
-@media print{body{background:#fff}main{padding:0;max-width:none}h2{break-after:avoid}.fig,table{break-inside:avoid}
-.pb{break-before:page}}
+.kp{break-inside:avoid}
+@page{size:A4;margin:14mm}@page wide{size:A4 landscape;margin:8mm}
+@media print{body{background:#fff}main{padding:0;max-width:none}h2,h3{break-after:avoid}.fig,table,li{break-inside:avoid}
+.pb{break-before:page}.wide{page:wide}.wide h2{margin:0 0 6px}.wide .fig{padding:4px;margin:4px 0}
+.wide .fig svg{width:auto;max-width:100%;height:168mm;margin:0 auto}.wide .cap{margin:2px}}
 """
 COL = {'green': '#2fa84f', 'blue': '#2f6fe0', 'yellow': '#f2c40f', 'orange': '#f28a1a', 'red': '#e0352f', 'off': '#fff'}
 
@@ -356,7 +362,8 @@ def page(schem, arch, main_code, dry_code):
 <div class="toc"><ol>
 <li><a href="#roles">Job roles</a></li><li><a href="#arch">System architecture</a></li>
 <li><a href="#schem">Schematic diagram</a></li><li><a href="#behave">How the system behaves</a></li>
-<li><a href="#sim">Simulation and testing</a></li><li><a href="#files">GDrive contents</a></li>
+<li><a href="#sim">Simulation and testing</a></li><li><a href="#limits">Limitations</a></li>
+<li><a href="#files">GDrive contents</a></li>
 <li><a href="#code">Source code</a></li></ol></div>
 
 <h2 id="roles">1. Job roles</h2>
@@ -365,9 +372,9 @@ def page(schem, arch, main_code, dry_code):
 <h2 id="arch">2. System architecture</h2>
 <h3>Technical problem</h3>
 <p>A small structure needs to detect a fire on its own, put it out with a measured amount of water, keep its water
-tank topped up, and report everything locally: pump states, water level, temperature, fire class and gas. It must
-not be fooled by a hot room or a noisy sensor, and it must not run a pump dry.</p>
-<h3>Constraints</h3>
+tank topped up, and report everything locally: pump states, water level, temperature, fire class and gas. It should
+avoid false alarms from a hot room or a noisy sensor, and avoid running a pump dry.</p>
+<div class="kp"><h3>Constraints</h3>
 <ul>
 <li>Sprinkler pump: ON when a fire is detected, spraying a specific water volume; fire classes LOW (green),
 MODERATE (blue), HIGH (yellow), VERY HIGH (orange), EXTREME (red).</li>
@@ -379,58 +386,59 @@ refilling one third (red), two thirds (blue), full (green).</li>
 <li>Hardware: the ESP32 has 3.3 V inputs (GPIO34/35 input only); the MQ-2 and HC-SR04 output 5 V; the pumps need more
 current than any pin can give; the tank is a narrow 1 L bottle (about 7.8 cm wide), which makes ultrasonic echoes
 noisy; the demo runs from a powerbank with no laptop.</li>
-</ul>
-<h3>Technical solution</h3>
+</ul></div>
+<div class="kp"><h3>Technical solution</h3>
 <div class="fig">{arch}</div>
 <p class="cap">Figure 1. System architecture: four sensors feed the ESP32 firmware, which drives two pumps through a
-relay and reports on an LCD, five RGB LEDs and a buzzer.</p>
+relay and reports on an LCD, five RGB LEDs and a buzzer.</p></div>
 <ul>
 <li><b>Two sources of fire evidence.</b> A flame counts when the IR sensor sees it in 2 of the last four 0.25 s
 windows (a stricter rule while a pump runs, because pump noise pulls the line low). Heat alone counts when the DHT22
-reads 38 °C or more, above any normal room temperature, and only while the DHT22 answers (after 3 failed reads
+reads 38 °C or more, above normal room temperature, and only while the DHT22 answers (after 3 failed reads
 the LCD shows T:--C and heat stops counting).</li>
 <li><b>Specific water volume.</b> Each class sprays its own volume at {t['PUMP_ML_PER_S']} mL/s; while the fire is
 still there the next volume follows, so the pump runs until it is out (every spray lasts at least 3 s and stops 3 s
 after the fire is gone). It also stops at 10 % tank so the pump stays under water, and may start again above 15 %.</li>
 <li><b>Level shifting.</b> Resistor dividers (10k/20k, 1k/2k) bring the 5 V MQ-2 and HC-SR04 signals to 3.3 V.</li>
 <li><b>Two I2C buses.</b> The LCD (0x27) and the PCA9685 LED driver (0x40) use separate buses, so pump noise on one
-cannot freeze the other, and the firmware re-initialises both after every relay click.</li>
+is less likely to affect the other, and the firmware re-initialises both after every relay click.</li>
 <li><b>Isolated pump power.</b> A 6 V AAA pack powers the pumps only, switched by an active-LOW relay; grounds are
-joined. Flyback diodes and capacitors absorb motor spikes.</li>
-<li><b>Reliable tank level.</b> The HC-SR04 is {t['TANK_EMPTY_CM']} cm above the water at 0 % (water just covers the
-pump, so the pump never runs dry and never sits in the beam) and {t['TANK_FULL_CM']} cm at 100 %: {usable:.1f} cm,
-about {t['TANK_FULL_ML']} mL usable. The level is the median of 5 quick echoes, which ignores stray echoes off the
+joined. Flyback diodes and capacitors help reduce motor spikes.</li>
+<li><b>Tank level.</b> The HC-SR04 is {t['TANK_EMPTY_CM']} cm above the water at 0 % (water just covers the
+pump, so the pump stays under water and out of the sensor's beam) and {t['TANK_FULL_CM']} cm at 100 %: {usable:.1f} cm,
+about {t['TANK_FULL_ML']} mL usable. The level is the median of 5 quick echoes, which helps ignore stray echoes off the
 bottle wall, tube and wire. Refill starts at {t['REFILL_START']} % and stops at {t['REFILL_STOP']} %, also while the
 sprinkler sprays; it stops and retries later if the level does not rise within 90 s.</li>
 <li><b>Standalone.</b> Calibration is in the code and in the ESP32's flash, so the system runs from the powerbank
 without a Serial Monitor.</li>
 </ul>
 
-<h2 id="schem" class="pb">3. Schematic diagram</h2>
+<div class="wide"><h2 id="schem">3. Schematic diagram</h2>
 <div class="fig">{schem}</div>
-<p class="cap">Figure 2. Circuit schematic (also included as <code>schematic.svg</code>).</p>
-<h3>Pin map</h3>
-<table><tr><th>ESP32 pin</th><th>Connected to</th><th>Type</th></tr>{pin_rows}</table>
+<p class="cap">Figure 2. Circuit schematic (also included as <code>schematic.svg</code> and <code>schematic.png</code>,
+which can be zoomed in).</p></div>
+<div class="kp"><h3>Pin map</h3>
+<table><tr><th>ESP32 pin</th><th>Connected to</th><th>Type</th></tr>{pin_rows}</table></div>
 
 <h2 id="behave">4. How the system behaves</h2>
-<h3>Fire classes (fire-class LED, LCD row 4, sprinkler volume)</h3>
+<div class="kp"><h3>Fire classes (fire-class LED, LCD row 4, sprinkler volume)</h3>
 <table><tr><th>Class</th><th>LED</th><th>From</th><th>Water per spray</th></tr>
-<tr><td><b>NONE</b></td><td>{sw('off')}LED off</td><td>no flame, no fire heat</td><td>0</td></tr>{cls_rows}</table>
-<h3>Indicators</h3>
+<tr><td><b>NONE</b></td><td>{sw('off')}</td><td>no flame, no fire heat</td><td>0</td></tr>{cls_rows}</table></div>
+<div class="kp"><h3>Indicators</h3>
 <table><tr><th>LED</th><th>States</th></tr>
 <tr><td>Sprinkler pump</td><td>{sw('blue')} standby &nbsp; {sw('green')} spraying</td></tr>
 <tr><td>Refill pump</td><td>off when not refilling; while refilling {sw('red')} up to 1/3 &nbsp; {sw('blue')} up to 2/3 &nbsp; {sw('green')} nearly full</td></tr>
 <tr><td>Tank level</td><td>{sw('red')} empty (≤ 5 %) &nbsp; {sw('orange')} almost empty (&lt; 35 %) &nbsp; {sw('blue')} half (&lt; 65 %) &nbsp; {sw('green')} full</td></tr>
 <tr><td>Fume sensor</td><td>{sw('green')} normal &nbsp; {sw('orange')} gas &nbsp; {sw('red')} fire</td></tr>
-<tr><td>Buzzer</td><td>fast beeps for a flame or MODERATE and above, slow beeps for gas</td></tr></table>
-<h3>LCD (20×4)</h3>
+<tr><td>Buzzer</td><td>fast beeps for a flame or MODERATE and above, slow beeps for gas</td></tr></table></div>
+<div class="kp"><h3>LCD (20×4)</h3>
 <table><tr><th>Row</th><th>Shows</th><th>Example</th></tr>
 <tr><td>1</td><td>sprinkler and refill pump states, flame-sensor activity</td><td><code>SPR:ON  REF:OFF F64%</code></td></tr>
 <tr><td>2</td><td>tank level and its name</td><td><code>TANK:72% HALF</code></td></tr>
 <tr><td>3</td><td>temperature, humidity, state (OK / GAS / HOT / FIRE / WARMUP)</td><td><code>T:58C H:41% FIRE</code></td></tr>
 <tr><td>4</td><td>fire class and volume; with no fire it rotates the class, the water volume and the last fire's
 temperatures before &gt; during (peak) &gt; after</td><td><code>FIRE:HIGH 90mL</code>, <code>WATER:223/{t['TANK_FULL_ML']}mL</code>,
-<code>T:28&gt;60&gt;29C 90mL</code></td></tr></table>
+<code>T:28&gt;60&gt;29C 90mL</code></td></tr></table></div>
 
 <h2 id="sim">5. Simulation and testing</h2>
 <p><b>Simulator.</b> The circuit was designed and tested in our own browser simulator, the Fire Guard Workbench
@@ -438,7 +446,7 @@ temperatures before &gt; during (peak) &gt; after</td><td><code>FIRE:HIGH 90mL</
 translated and run against a simulated circuit with every part wired pin to pin: DHT22, MQ-2, flame sensor, HC-SR04,
 relay, pumps, LCD, PCA9685 and RGB LEDs. A modelled fire, gas leak and water tank stand in for what a simulator
 cannot have. A live electrical check flags shorts, 5 V on a GPIO, missing grounds and swapped I2C lines.</p>
-<p><b>Automated tests.</b> 284 self-tests pass on the simulator: every workshop scenario (fire, gas, refill, LEDs,
+<p><b>Automated tests.</b> The simulator's self-tests pass: the workshop scenarios (fire, gas, refill, LEDs,
 LCD, buzzer), the HC-SR04, calibration, real-world faults (pump noise, missing relay jumper, siphoning) and the C++
 translation. The Criteria page checks each criterion of this brief for the main sketch and the dry-test sketch.</p>
 <p><b>Hardware tests.</b> Before the water tank was ready the real board ran <code>fire_guard_dry_test.ino</code>
@@ -447,10 +455,29 @@ sketch was then calibrated on the real tank.</p>
 <p><b>Video.</b> <code>fire-guard-demo.webm</code> shows the simulation step by step; add the recording of the
 real-build tests to the same GDrive folder.</p>
 
-<h2 id="files">6. GDrive contents</h2>
+<div class="kp"><h2 id="limits">6. Limitations</h2>
+<ul>
+<li>The tank level and water volume (mL) are estimates, worked out from the measured distances and the bottle's
+size. The bottle is not a perfect cylinder, so the numbers may be off by some millilitres.</li>
+<li>The ultrasonic sensor (HC-SR04) may give changing readings while the tank is refilling or the water is moving,
+and an echo off the bottle wall, the tube or the wire can still cause a wrong reading now and then.</li>
+<li>The sprayed volume is estimated from how long the pump runs and a measured flow of {t['PUMP_ML_PER_S']} mL/s. The real
+flow can change with the battery level and the tube. Every spray lasts at least 3 s, so the smallest classes may
+spray more than their listed volume.</li>
+<li>The fire class comes from the DHT22 temperature only. The DHT22 is slow to react, so the class may be lower than
+the actual fire, mostly at the start.</li>
+<li>The flame sensor only says flame or no flame, and strong sunlight or other heat sources may set it off.</li>
+<li>The MQ-2 needs time to warm up, and its ppm value is a rough estimate.</li>
+<li>Pump noise can sometimes disturb the DHT22, the LCD or the LEDs. The sketch retries and refreshes them, but a
+wrong value may show for a moment.</li>
+<li>The simulator is a simplified model, so the real build may behave a little differently.</li>
+<li>This is a small school prototype, not a certified fire safety system.</li>
+</ul></div>
+
+<h2 id="files">7. GDrive contents</h2>
 <table><tr><th>File</th><th>What it is</th></tr>
 <tr><td><code>Fire_Guard_Documentation.html</code> (or the PDF printed from it)</td><td>This document</td></tr>
-<tr><td><code>schematic.svg</code></td><td>Schematic diagram (opens in any browser; print or export to PNG/PDF)</td></tr>
+<tr><td><code>schematic.svg</code>, <code>schematic.png</code></td><td>Schematic diagram (zoom in to read the small labels)</td></tr>
 <tr><td><code>source/fire_guard_main.ino</code></td><td>Main sketch (tank with water)</td></tr>
 <tr><td><code>source/fire_guard_dry_test.ino</code></td><td>Dry-test sketch (hardware test without water)</td></tr>
 <tr><td><code>fire-guard-demo.webm</code> (from the project's <code>media</code> folder)</td><td>Video of the simulation</td></tr>
@@ -458,7 +485,7 @@ real-build tests to the same GDrive folder.</p>
 <p>Board: ESP32 Dev Module. Libraries: LiquidCrystal I2C, Adafruit PWM Servo Driver. The DHT22 is read by the sketch
 itself (readDHT22, no library).</p>
 
-<h2 id="code" class="pb">7. Source code: main sketch</h2>
+<h2 id="code" class="pb">8. Source code: main sketch</h2>
 <pre>{html.escape(main_code)}</pre>
 <h2 class="pb">Appendix: dry-test sketch</h2>
 <pre>{html.escape(dry_code)}</pre>
