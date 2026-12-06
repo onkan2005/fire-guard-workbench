@@ -363,7 +363,7 @@ def page(schem, arch, main_code, dry_code):
 <li><a href="#roles">Job roles</a></li><li><a href="#arch">System architecture</a></li>
 <li><a href="#schem">Schematic diagram</a></li><li><a href="#behave">How the system behaves</a></li>
 <li><a href="#sim">Simulation and testing</a></li><li><a href="#limits">Limitations</a></li>
-<li><a href="#files">GDrive contents</a></li>
+<li><a href="#files">Files</a></li>
 <li><a href="#code">Source code</a></li></ol></div>
 
 <h2 id="roles">1. Job roles</h2>
@@ -415,8 +415,8 @@ without a Serial Monitor.</li>
 
 <div class="wide"><h2 id="schem">3. Schematic diagram</h2>
 <div class="fig">{schem}</div>
-<p class="cap">Figure 2. Circuit schematic (also included as <code>schematic.svg</code> and <code>schematic.png</code>,
-which can be zoomed in).</p></div>
+<p class="cap">Figure 2. Circuit schematic (also included as <code>schematic.svg</code> and <code>schematic.png</code>
+at full size).</p></div>
 <div class="kp"><h3>Pin map</h3>
 <table><tr><th>ESP32 pin</th><th>Connected to</th><th>Type</th></tr>{pin_rows}</table></div>
 
@@ -444,43 +444,42 @@ temperatures before &gt; during (peak) &gt; after</td><td><code>FIRE:HIGH 90mL</
 <p><b>Simulator.</b> The circuit was designed and tested in our own browser simulator, the Fire Guard Workbench
 (<a href="https://fire-guard-workbench.vercel.app">fire-guard-workbench.vercel.app</a>). The real ESP32 sketch is
 translated and run against a simulated circuit with every part wired pin to pin: DHT22, MQ-2, flame sensor, HC-SR04,
-relay, pumps, LCD, PCA9685 and RGB LEDs. A modelled fire, gas leak and water tank stand in for what a simulator
-cannot have. A live electrical check flags shorts, 5 V on a GPIO, missing grounds and swapped I2C lines.</p>
+relay, pumps, LCD, PCA9685 and RGB LEDs. A modelled fire, gas leak and water tank are used to test each scenario. A live electrical check flags shorts, 5 V on a GPIO, missing grounds and swapped I2C lines.</p>
 <p><b>Automated tests.</b> The simulator's self-tests pass: the workshop scenarios (fire, gas, refill, LEDs,
 LCD, buzzer), the HC-SR04, calibration, real-world faults (pump noise, missing relay jumper, siphoning) and the C++
 translation. The Criteria page checks each criterion of this brief for the main sketch and the dry-test sketch.</p>
 <p><b>Hardware tests.</b> Before the water tank was ready the real board ran <code>fire_guard_dry_test.ino</code>
 through 15 test cases (lighter flame, unlit lighter gas, heat steps, tank levels, refill, the fire report). The main
 sketch was then calibrated on the real tank.</p>
-<p><b>Video.</b> <code>fire-guard-demo.webm</code> shows the simulation step by step; add the recording of the
-real-build tests to the same GDrive folder.</p>
+<p><b>Video.</b> <code>fire-guard-demo.webm</code> shows the simulation step by step, and a separate video shows
+the tests on the real build.</p>
 
 <div class="kp"><h2 id="limits">6. Limitations</h2>
 <ul>
 <li>The tank level and water volume (mL) are estimates, worked out from the measured distances and the bottle's
-size. The bottle is not a perfect cylinder, so the numbers may be off by some millilitres.</li>
+size. The bottle is not a perfect cylinder, so the mL value is approximate.</li>
 <li>The ultrasonic sensor (HC-SR04) may give changing readings while the tank is refilling or the water is moving,
-and an echo off the bottle wall, the tube or the wire can still cause a wrong reading now and then.</li>
+and an echo off the bottle wall, the tube or the wire can occasionally affect a reading.</li>
 <li>The sprayed volume is estimated from how long the pump runs and a measured flow of {t['PUMP_ML_PER_S']} mL/s. The real
-flow can change with the battery level and the tube. Every spray lasts at least 3 s, so the smallest classes may
-spray more than their listed volume.</li>
+flow can change with the battery level and the tube.</li>
 <li>The fire class comes from the DHT22 temperature only. The DHT22 is slow to react, so the class may be lower than
 the actual fire, mostly at the start.</li>
 <li>The flame sensor only says flame or no flame, and strong sunlight or other heat sources may set it off.</li>
-<li>The MQ-2 needs time to warm up, and its ppm value is a rough estimate.</li>
-<li>Pump noise can sometimes disturb the DHT22, the LCD or the LEDs. The sketch retries and refreshes them, but a
-wrong value may show for a moment.</li>
-<li>The simulator is a simplified model, so the real build may behave a little differently.</li>
+<li>The MQ-2 needs time to warm up, and its ppm value is approximate.</li>
+<li>Pump noise can occasionally affect the DHT22, the LCD or the LEDs. The sketch retries the reading and
+refreshes the display.</li>
+<li>Timing and sensor readings can differ slightly between the simulator and the real build, so the final values
+were calibrated on the real build.</li>
 </ul></div>
 
-<h2 id="files">7. GDrive contents</h2>
+<h2 id="files">7. Files</h2>
 <table><tr><th>File</th><th>What it is</th></tr>
 <tr><td><code>Fire_Guard_Documentation.html</code> (or the PDF printed from it)</td><td>This document</td></tr>
-<tr><td><code>schematic.svg</code>, <code>schematic.png</code></td><td>Schematic diagram (zoom in to read the small labels)</td></tr>
+<tr><td><code>schematic.svg</code>, <code>schematic.png</code></td><td>Schematic diagram (full size)</td></tr>
 <tr><td><code>source/fire_guard_main.ino</code></td><td>Main sketch (tank with water)</td></tr>
 <tr><td><code>source/fire_guard_dry_test.ino</code></td><td>Dry-test sketch (hardware test without water)</td></tr>
 <tr><td><code>fire-guard-demo.webm</code> (from the project's <code>media</code> folder)</td><td>Video of the simulation</td></tr>
-<tr><td>(your recording)</td><td>Video of the real-build testing</td></tr></table>
+<tr><td>Real-build test video</td><td>Video of the real-build testing</td></tr></table>
 <p>Board: ESP32 Dev Module. Libraries: LiquidCrystal I2C, Adafruit PWM Servo Driver. The DHT22 is read by the sketch
 itself (readDHT22, no library).</p>
 
