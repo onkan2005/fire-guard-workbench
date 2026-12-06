@@ -40,7 +40,7 @@ through dividers. Pins used: GPIO4 DHT22, GPIO34 MQ-2 (through the divider), GPI
 GPIO35 HC-SR04 ECHO (through the echo divider), GPIO16 relay IN1 (sprinkler), GPIO17 relay IN2 (refill), GPIO19
 buzzer, GPIO21/22 LCD SDA/SCL, GPIO18/23 servo shield SDA/SCL (second I2C bus, Wire1). Its 3V3, 5V and GND pins
 feed the breadboard rails. It is powered and programmed over USB (board "ESP32 Dev Module" in the Arduino IDE;
-libraries: dhtESP32-rmt by junkfix, LiquidCrystal I2C, Adafruit PWM Servo Driver). A 38-pin DevKit is too wide for one
+libraries: LiquidCrystal I2C, Adafruit PWM Servo Driver; the DHT22 is read without a library). A 38-pin DevKit is too wide for one
 breadboard, so in the control box it straddles the gap between two breadboards.
 
 ## Breadboard and power rails {rail}
@@ -58,10 +58,11 @@ fire temperatures on the LCD. Wiring: VCC to 3V3, GND to GND, DAT to GPIO4. Powe
 + OUT -. It is factory calibrated (about ±0.5 °C). Only calibrate if a trusted thermometer disagrees by more than
 about 1 °C: put both side by side for 10 minutes, then type "temp 29.5" (the thermometer's reading) in the Serial
 Monitor at 115200 baud, line ending Newline; "reset" removes the offset. Mount it under a drip shield so the
-sprinkler cannot wet it. The sketches read it with the dhtESP32-rmt library (ESP32 RMT hardware, no crash from
-pump noise). "DHT22: no reading" in the Serial Monitor, or T stuck at 28 °C / H at 60 % (the start values), means
-a loose DAT wire, wrong pin order, or a bare 4-pin sensor with no 10k pull-up from DATA to 3.3 V (this library
-does not use the ESP32's internal pull-up). Cutting power for 10 s un-sticks a DHT22 that locked up after a
+sprinkler cannot wet it. The sketches read it themselves with readDHT22() (no library: the DHT libraries kept
+crashing or got no answer on the real build): a 2 ms LOW start pulse, then the 40 bits are timed with micros(); the
+pin uses INPUT_PULLUP. "DHT22: read failed, error 4" means no answer at all (loose DAT wire, wrong pin order, no
+power); error 6 (bad checksum) or 7 now and then is pump noise and the next read 2.5 s later is fine. After 3 failed
+reads in a row the LCD shows T:--C and heat stops counting as a fire until the DHT22 answers again. Cutting power for 10 s un-sticks a DHT22 that locked up after a
 power dip. hardware-tests/dht_check shows the exact error.
 
 ## MQ-2 gas and smoke sensor {mq2}

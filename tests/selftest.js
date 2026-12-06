@@ -223,8 +223,8 @@ export async function run(only = SECTIONS) {
       ];
       for (const [name, mut, txt, level] of cases) await withWires(mut, async () => ok(name + ' → ' + level, hasIssue(txt, level), issues().map(i => i.level + ': ' + i.msg).slice(0, 3)));
       await withWires(l => drop(l, 'dht.DATA', 'esp.4'), async () => {
-        const r = await runCode(DEFAULT_SKETCH, 2500);
-        ok('DHT DATA unplugged → runtime NaN warning', /DHT on GPIO4: no sensor answered/.test(r.serial), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
+        const r = await runCode(DEFAULT_SKETCH, 3500);
+        ok('DHT DATA unplugged → runtime warning + read error 4, LCD shows T:--', /DHT on GPIO4: no sensor answered/.test(r.serial) && /DHT22: read failed, error 4/.test(r.serial) && lcd().some(x => x.includes('T:--C')), (r.serial.match(/\[sim\][^\n]*/g) || []).join(' | '));
       });
       await withWires(l => drop(drop(l, 'lcd.SDA', 'esp.21'), 'lcd.SCL', 'esp.22').concat([{ a: 'lcd.SDA', b: 'esp.22' }, { a: 'lcd.SCL', b: 'esp.21' }]), async () => {
         const r = await runCode(DEFAULT_SKETCH, 2500);
@@ -278,6 +278,36 @@ void loop() { delay(1000); }
       const lines = r.serial.split('\n').filter(x => !/^(Compiling|Upload)/.test(x));
       const want = ['3', '3.50', '7', 'x=3 b=3.5', '18', 'three', '42-3.14-ok', '50', '100', 'FF', '42', '100000', '9', '3'];
       ok('Language features give C++ results', want.every((w, i) => lines[i] === w), lines.slice(0, want.length).join(' | '));
+      const prog2 = `
+void both(float &a, int &b, int k) { a = a + 0.5; b = b * k; }
+void setup() {
+  Serial.begin(115200);
+  float x = 1; int y = 3, z = 7, w = 0;
+  both(x, y, 4);
+  Serial.println(x); Serial.println(y);
+  uint8_t d[3] = {200, 100, 0};
+  Serial.println((uint8_t)(d[0] + d[1]));
+  int v[4] = {10, 20, 30, 40}; int i = 5;
+  Serial.println(v[i / 2]);
+  w = z / 2; z = 9 / 2;
+  Serial.println(w); Serial.println(z);
+}
+void loop() { delay(1000); }
+`;
+      r = await runCode(prog2, 100);
+      const l2 = r.serial.split('\n').filter(x => !/^(Compiling|Upload)/.test(x));
+      const want2 = ['1.50', '12', '44', '30', '3', '4'];
+      ok('Reference params (float &a), (uint8_t) wrap, v[i / 2], int a, b, c truncation', want2.every((w, i) => l2[i] === w), l2.slice(0, 6).join(' | '));
+      { // the DHT22 read by hand (start pulse, 40 timed bits, checksum) against the simulated one-wire signal
+        wireAll(); const chk = await (await fetch('/hardware-tests/dht_check/dht_check.ino?' + Date.now())).text();
+        const t0w = fg.world.temp; fg.world.temp = 31.4;
+        r = await runCode(chk, 8000);
+        const oks = (r.serial.match(/OK {3}T=3[01]\.\d C/g) || []).length;
+        ok('Hand-written DHT22 read decodes the simulated sensor (dht_check)', oks >= 2 && !/FAIL/.test(r.serial), r.serial.split('\n').slice(-3).join(' | '));
+        const nf = fg.hw.dhtFail; Object.defineProperty(fg.hw, 'dhtFail', { get: () => 1, set() { }, configurable: true }); // every read disturbed
+        try { r = await runCode(chk, 8000); } finally { delete fg.hw.dhtFail; fg.hw.dhtFail = nf; fg.world.temp = t0w; }
+        ok('Pump noise on the DHT22 line → bad checksum (error 6)', /FAIL error 6/.test(r.serial) && !/OK {3}T=/.test(r.serial), r.serial.split('\n').slice(-2).join(' | '));
+      }
     }
 
     if (only.includes('runtime')) {
