@@ -471,7 +471,6 @@ the actual fire, mostly at the start.</li>
 <li>Pump noise can sometimes disturb the DHT22, the LCD or the LEDs. The sketch retries and refreshes them, but a
 wrong value may show for a moment.</li>
 <li>The simulator is a simplified model, so the real build may behave a little differently.</li>
-<li>This is a small school prototype, not a certified fire safety system.</li>
 </ul></div>
 
 <h2 id="files">7. GDrive contents</h2>
