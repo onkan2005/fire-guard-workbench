@@ -19,7 +19,7 @@ TEAM = [
     ('Jon Niño Corpus Jr.', 'System architecture, testing and documentation',
      'Wrote the system architecture (problem, constraints, solution). Ran the hardware tests and the calibration '
      '(tank measurements, sensor checks), recorded the simulation and testing video, sourced the components and put '
-     'this documentation together for the GDrive.'),
+     'this documentation together.'),
 ]
 
 
