@@ -123,17 +123,17 @@ table{border-collapse:collapse}
 <script>
 document.getElementById('spare').innerHTML = document.getElementById('leds').innerHTML;
 // tank scale: % marks at real height (1 % = 0.65 mm), LED colour bands beside it
-const marks = [[100, '<b>FULL</b> 100 %'], [95, 'refill pump OFF 95 %'], [65, '65 %'], [35, '35 %'], [30, 'refill pump ON 30 %'],
-  [10, 'sprinkler pump OFF 10 %'], [0, '<b>EMPTY</b> 0 %']];
+const marks = [100, 65, 35, 5, 0];   // zone borders, same as the tank LED
+const zones = [[82.5, 'FULL'], [50, 'HALF EMPTY'], [20, 'ALMOST EMPTY'], [2.5, 'EMPTY']];
 const bands = [[65, 100, '#2fa84f'], [35, 65, '#2f6fe0'], [5, 35, '#f28a1a'], [0, 5, '#e0352f']];
 for (const id of ['strip1', 'strip2']) {
   const s = document.getElementById(id); let h = '<div class="scale">';
   for (const [a, b, c] of bands) h += `<div class="band" style="bottom:${a}%;height:${b - a}%;background:${c}"></div>`;
   h += '</div>';
-  for (const [p, t] of marks) { const top = 5 + 65 * (1 - p / 100); h += `<div class="tick" style="top:${top}mm"></div><div class="tl" style="top:${top}mm">${t}</div>`; }
-  for (const [p, t] of [[80, 'full'], [50, 'half empty'], [20, 'almost empty']]) h += `<div class="tl" style="top:${5 + 65 * (1 - p / 100)}mm;color:#555;font-style:italic">${t}</div>`;
+  for (const p of marks) h += `<div class="tick" style="top:${5 + 65 * (1 - p / 100)}mm"></div>`;
+  for (const [p, t] of zones) h += `<div class="tl" style="top:${5 + 65 * (1 - p / 100)}mm;font-weight:700;font-size:6.5pt">${t}</div>`;
   h += '<div class="cap" style="top:.8mm">TANK LEVEL (stick on the bottle)</div>';
-  h += '<div class="cap" style="top:71.2mm">line up 0 % with the water just over the pump</div>';
+  h += '<div class="cap" style="top:71.2mm">line up the bottom with the water just over the pump</div>';
   s.innerHTML = h;
 }
 </script>
