@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Fire Guard: cut-out labels</title>
+<style>
+@page{size:A4;margin:7mm}
+*{box-sizing:border-box}
+body{margin:0;font:7.5pt/1.25 "Segoe UI",Arial,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet{width:196mm}
+h1{font-size:10pt;margin:0 0 1.5mm}
+.note{font-size:6.5pt;color:#555;margin:0 0 2mm}
+h2{font-size:7pt;text-transform:uppercase;letter-spacing:.06em;color:#555;margin:2.5mm 0 1mm}
+.row{display:flex;flex-wrap:wrap;gap:1.5mm;align-items:flex-start}
+.lb{border:.25mm dashed #888;padding:1.4mm 1.8mm;background:#fff}
+.lb b.t{display:block;font-size:8pt;letter-spacing:.03em;margin-bottom:.6mm}
+.st{display:flex;align-items:center;gap:1.2mm;white-space:nowrap}
+.d{display:inline-block;width:2.6mm;height:2.6mm;border-radius:50%;border:.2mm solid #0006;flex:none}
+.g{background:#2fa84f}.bl{background:#2f6fe0}.y{background:#f2c40f}.o{background:#f28a1a}.r{background:#e0352f}.off{background:#fff}
+.led{width:38mm;min-height:22mm}
+.name{font-weight:700;font-size:8.5pt;letter-spacing:.04em;padding:1.6mm 2.4mm;text-align:center}
+.name small{display:block;font-weight:400;font-size:6pt;letter-spacing:0;color:#444}
+.info{width:56mm}
+.info td{padding:0 1.2mm 0 0;vertical-align:top}
+table{border-collapse:collapse}
+/* tank strip: real size, 1 % = 0.65 mm (6.5 cm from 0 % to 100 %) */
+.tankbox{display:flex;gap:6mm;align-items:flex-start}
+.strip{position:relative;width:34mm;height:77mm;border:.25mm dashed #888}
+.scale{position:absolute;left:3mm;top:5mm;width:4mm;height:65mm;border:.3mm solid #111}
+.band{position:absolute;left:0;width:100%}
+.tick{position:absolute;left:3mm;width:9mm;border-top:.3mm solid #111}
+.tl{position:absolute;left:13mm;font-size:6pt;line-height:1;transform:translateY(-50%);white-space:nowrap}
+.tl b{font-size:6.5pt}
+.cap{position:absolute;left:1.5mm;right:1.5mm;font-size:5.5pt;color:#444;line-height:1.1}
+</style></head><body><div class="sheet">
+<h1>Fire Guard: labels to cut out</h1>
+<p class="note">Print on A4 at 100 % (actual size, no "fit to page") so the tank scale is the right height. Cut along the dashed lines.</p>
+
+<h2>LED panel (one label per RGB LED)</h2>
+<div class="row" id="leds">
+  <div class="lb led"><b class="t">SPRINKLER PUMP</b>
+    <div class="st"><span class="d bl"></span>Blue: standby</div>
+    <div class="st"><span class="d g"></span>Green: spraying</div></div>
+  <div class="lb led"><b class="t">REFILL PUMP</b>
+    <div class="st"><span class="d off"></span>Off: not refilling</div>
+    <div class="st"><span class="d r"></span>Red: up to 1/3</div>
+    <div class="st"><span class="d bl"></span>Blue: up to 2/3</div>
+    <div class="st"><span class="d g"></span>Green: nearly full</div></div>
+  <div class="lb led"><b class="t">TANK LEVEL</b>
+    <div class="st"><span class="d r"></span>Red: empty</div>
+    <div class="st"><span class="d o"></span>Orange: almost empty</div>
+    <div class="st"><span class="d bl"></span>Blue: half</div>
+    <div class="st"><span class="d g"></span>Green: full</div></div>
+  <div class="lb led"><b class="t">FIRE CLASS</b>
+    <div class="st"><span class="d off"></span>Off: no fire</div>
+    <div class="st"><span class="d g"></span>Green: LOW</div>
+    <div class="st"><span class="d bl"></span>Blue: MODERATE</div>
+    <div class="st"><span class="d y"></span>Yellow: HIGH</div>
+    <div class="st"><span class="d o"></span>Orange: VERY HIGH</div>
+    <div class="st"><span class="d r"></span>Red: EXTREME</div></div>
+  <div class="lb led"><b class="t">FUME SENSOR</b>
+    <div class="st"><span class="d g"></span>Green: normal</div>
+    <div class="st"><span class="d o"></span>Orange: gas</div>
+    <div class="st"><span class="d r"></span>Red: fire</div></div>
+</div>
+
+<h2>Water tank</h2>
+<div class="tankbox">
+  <div class="strip" id="strip1"></div>
+  <div class="strip" id="strip2"></div>
+  <div>
+    <div class="row" style="width:116mm">
+      <div class="lb info"><b class="t">WATER TANK</b>
+        <table>
+          <tr><td>Capacity</td><td>310 mL (0 % to 100 %)</td></tr>
+          <tr><td>0 %</td><td>water just covers the pump</td></tr>
+          <tr><td>Refill</td><td>starts at 30 %, stops at 95 %</td></tr>
+          <tr><td>Sprinkler</td><td>stops at 10 %, starts again above 15 %</td></tr>
+        </table></div>
+      <div class="lb info"><b class="t">FIRE CLASS &amp; WATER</b>
+        <table>
+          <tr><td><span class="d g"></span></td><td>LOW</td><td>below 45 °C</td><td>30 mL</td></tr>
+          <tr><td><span class="d bl"></span></td><td>MODERATE</td><td>45 °C</td><td>60 mL</td></tr>
+          <tr><td><span class="d y"></span></td><td>HIGH</td><td>55 °C</td><td>90 mL</td></tr>
+          <tr><td><span class="d o"></span></td><td>VERY HIGH</td><td>65 °C</td><td>120 mL</td></tr>
+          <tr><td><span class="d r"></span></td><td>EXTREME</td><td>75 °C</td><td>150 mL</td></tr>
+        </table></div>
+      <div class="lb info"><b class="t">BUZZER</b>
+        <div>Fast beeps: fire</div><div>Slow beeps: gas</div><div>Silent: normal</div></div>
+      <div class="lb info"><b class="t">LCD KEY</b>
+        <table>
+          <tr><td>SPR / REF</td><td>sprinkler / refill pump</td></tr>
+          <tr><td>F..%</td><td>flame sensor activity</td></tr>
+          <tr><td>T / H</td><td>temperature / humidity</td></tr>
+          <tr><td>T:28&gt;60&gt;29C</td><td>last fire: before &gt; peak &gt; after</td></tr>
+        </table></div>
+    </div>
+  </div>
+</div>
+
+<h2>Parts</h2>
+<div class="row">
+  <div class="lb name">FIRE GUARD<small>auto-sprinkler system</small></div>
+  <div class="lb name">ESP32<small>controller</small></div>
+  <div class="lb name">LCD DISPLAY</div>
+  <div class="lb name">WATER TANK</div>
+  <div class="lb name">SPRINKLER PUMP</div>
+  <div class="lb name">REFILL PUMP</div>
+  <div class="lb name">SPRINKLER</div>
+  <div class="lb name">REFILL IN</div>
+  <div class="lb name">TANK SENSOR<small>HC-SR04</small></div>
+  <div class="lb name">TEMPERATURE<small>DHT22</small></div>
+  <div class="lb name">GAS / SMOKE<small>MQ-2</small></div>
+  <div class="lb name">FLAME SENSOR</div>
+  <div class="lb name">BUZZER</div>
+  <div class="lb name">RELAY<small>CH1 sprinkler · CH2 refill</small></div>
+  <div class="lb name">LED DRIVER<small>PCA9685</small></div>
+  <div class="lb name">PUMP BATTERY<small>4 × AAA, 6 V</small></div>
+  <div class="lb name">POWER IN<small>5 V USB powerbank</small></div>
+  <div class="lb name">CONTROL BOX</div>
+</div>
+<h2>Spare LED labels</h2>
+<div class="row" id="spare"></div>
+</div>
+<script>
+document.getElementById('spare').innerHTML = document.getElementById('leds').innerHTML;
+// tank scale: % marks at real height (1 % = 0.65 mm), LED colour bands beside it
+const marks = [[100, '<b>FULL</b> 100 %'], [95, 'refill stops 95 %'], [65, '65 %'], [35, '35 %'], [30, 'refill starts 30 %'],
+  [10, 'sprinkler stops 10 %'], [0, '<b>EMPTY</b> 0 %']];
+const bands = [[65, 100, '#2fa84f'], [35, 65, '#2f6fe0'], [5, 35, '#f28a1a'], [0, 5, '#e0352f']];
+for (const id of ['strip1', 'strip2']) {
+  const s = document.getElementById(id); let h = '<div class="scale">';
+  for (const [a, b, c] of bands) h += `<div class="band" style="bottom:${a}%;height:${b - a}%;background:${c}"></div>`;
+  h += '</div>';
+  for (const [p, t] of marks) { const top = 5 + 65 * (1 - p / 100); h += `<div class="tick" style="top:${top}mm"></div><div class="tl" style="top:${top}mm">${t}</div>`; }
+  h += '<div class="cap" style="top:.8mm">TANK LEVEL (stick on the bottle)</div>';
+  h += '<div class="cap" style="top:71.2mm">line up 0 % with the water just over the pump</div>';
+  s.innerHTML = h;
+}
+</script>
+</body></html>
