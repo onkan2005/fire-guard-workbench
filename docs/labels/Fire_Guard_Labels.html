@@ -23,7 +23,7 @@ h2{font-size:7pt;text-transform:uppercase;letter-spacing:.06em;color:#555;margin
 table{border-collapse:collapse}
 /* tank strip: real size, 1 % = 0.65 mm (6.5 cm from 0 % to 100 %) */
 .tankbox{display:flex;gap:6mm;align-items:flex-start}
-.strip{position:relative;width:40mm;height:77mm;border:.25mm dashed #888}
+.strip{position:relative;width:40mm;height:75mm;border:.25mm dashed #888}
 .scale{position:absolute;left:3mm;top:5mm;width:4mm;height:65mm;border:.3mm solid #111}
 .band{position:absolute;left:0;width:100%}
 .tick{position:absolute;left:3mm;width:9mm;border-top:.3mm solid #111}
@@ -31,10 +31,8 @@ table{border-collapse:collapse}
 .tl b{font-size:6.5pt}
 .cap{position:absolute;left:1.5mm;right:1.5mm;font-size:5.5pt;color:#444;line-height:1.1}
 </style></head><body><div class="sheet">
-<h1>Fire Guard: labels to cut out</h1>
-<p class="note">Print on A4 at 100 % (actual size, no "fit to page") so the tank scale is the right height. Cut along the dashed lines.</p>
 
-<h2>LED labels (one next to each RGB LED)</h2>
+<h2>LED labels</h2>
 <div class="row" id="leds">
   <div class="lb name">SPRINKLER PUMP</div>
   <div class="lb name">REFILL PUMP</div>
@@ -98,7 +96,7 @@ table{border-collapse:collapse}
   <div class="lb name">POWER IN<small>5 V USB powerbank</small></div>
   <div class="lb name">CONTROL BOX</div>
 </div>
-<h2>Spare LED labels</h2>
+<h2>Spare</h2>
 <div class="row" id="spare"></div>
 </div>
 <script>
@@ -113,8 +111,6 @@ for (const id of ['strip1', 'strip2']) {
   h += '</div>';
   for (const p of marks) h += `<div class="tick" style="top:${5 + 65 * (1 - p / 100)}mm"></div>`;
   for (const [p, t] of zones) h += `<div class="tl" style="top:${5 + 65 * (1 - p / 100)}mm;font-weight:700;font-size:6.5pt">${t}</div>`;
-  h += '<div class="cap" style="top:.8mm">TANK LEVEL (stick on the bottle)</div>';
-  h += '<div class="cap" style="top:71.2mm">line up the bottom with the water just over the pump</div>';
   s.innerHTML = h;
 }
 </script>
