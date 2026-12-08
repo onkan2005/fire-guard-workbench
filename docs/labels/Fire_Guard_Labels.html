@@ -18,12 +18,12 @@ h2{font-size:7pt;text-transform:uppercase;letter-spacing:.06em;color:#555;margin
 .led{width:38mm;min-height:22mm}
 .name{font-weight:700;font-size:8.5pt;letter-spacing:.04em;padding:1.6mm 2.4mm;text-align:center}
 .name small{display:block;font-weight:400;font-size:6pt;letter-spacing:0;color:#444}
-.info{width:56mm}
+.info{width:52mm}
 .info td{padding:0 1.2mm 0 0;vertical-align:top}
 table{border-collapse:collapse}
 /* tank strip: real size, 1 % = 0.65 mm (6.5 cm from 0 % to 100 %) */
 .tankbox{display:flex;gap:6mm;align-items:flex-start}
-.strip{position:relative;width:34mm;height:77mm;border:.25mm dashed #888}
+.strip{position:relative;width:40mm;height:77mm;border:.25mm dashed #888}
 .scale{position:absolute;left:3mm;top:5mm;width:4mm;height:65mm;border:.3mm solid #111}
 .band{position:absolute;left:0;width:100%}
 .tick{position:absolute;left:3mm;width:9mm;border-top:.3mm solid #111}
@@ -37,25 +37,25 @@ table{border-collapse:collapse}
 <h2>LED panel (one label per RGB LED)</h2>
 <div class="row" id="leds">
   <div class="lb led"><b class="t">SPRINKLER PUMP</b>
-    <div class="st"><span class="d bl"></span>Blue: standby</div>
-    <div class="st"><span class="d g"></span>Green: spraying</div></div>
+    <div class="st"><span class="d g"></span>Green: activated</div>
+    <div class="st"><span class="d bl"></span>Blue: deactivated / standby</div></div>
   <div class="lb led"><b class="t">REFILL PUMP</b>
-    <div class="st"><span class="d off"></span>Off: not refilling</div>
-    <div class="st"><span class="d r"></span>Red: up to 1/3</div>
-    <div class="st"><span class="d bl"></span>Blue: up to 2/3</div>
-    <div class="st"><span class="d g"></span>Green: nearly full</div></div>
-  <div class="lb led"><b class="t">TANK LEVEL</b>
+    <div class="st"><span class="d off"></span>Off: refill pump OFF</div>
+    <div class="st"><span class="d r"></span>Red: one third</div>
+    <div class="st"><span class="d bl"></span>Blue: two thirds</div>
+    <div class="st"><span class="d g"></span>Green: full</div></div>
+  <div class="lb led"><b class="t">WATER TANK LEVEL</b>
     <div class="st"><span class="d r"></span>Red: empty</div>
     <div class="st"><span class="d o"></span>Orange: almost empty</div>
-    <div class="st"><span class="d bl"></span>Blue: half</div>
+    <div class="st"><span class="d bl"></span>Blue: half empty</div>
     <div class="st"><span class="d g"></span>Green: full</div></div>
   <div class="lb led"><b class="t">FIRE CLASS</b>
     <div class="st"><span class="d off"></span>Off: no fire</div>
-    <div class="st"><span class="d g"></span>Green: LOW</div>
-    <div class="st"><span class="d bl"></span>Blue: MODERATE</div>
-    <div class="st"><span class="d y"></span>Yellow: HIGH</div>
-    <div class="st"><span class="d o"></span>Orange: VERY HIGH</div>
-    <div class="st"><span class="d r"></span>Red: EXTREME</div></div>
+    <div class="st"><span class="d g"></span>Green: Low</div>
+    <div class="st"><span class="d bl"></span>Blue: Moderate</div>
+    <div class="st"><span class="d y"></span>Yellow: High</div>
+    <div class="st"><span class="d o"></span>Orange: Very High</div>
+    <div class="st"><span class="d r"></span>Red: Extreme</div></div>
   <div class="lb led"><b class="t">FUME SENSOR</b>
     <div class="st"><span class="d g"></span>Green: normal</div>
     <div class="st"><span class="d o"></span>Orange: gas</div>
@@ -67,21 +67,21 @@ table{border-collapse:collapse}
   <div class="strip" id="strip1"></div>
   <div class="strip" id="strip2"></div>
   <div>
-    <div class="row" style="width:116mm">
+    <div class="row" style="width:106mm">
       <div class="lb info"><b class="t">WATER TANK</b>
         <table>
           <tr><td>Capacity</td><td>310 mL (0 % to 100 %)</td></tr>
           <tr><td>0 %</td><td>water just covers the pump</td></tr>
-          <tr><td>Refill</td><td>starts at 30 %, stops at 95 %</td></tr>
-          <tr><td>Sprinkler</td><td>stops at 10 %, starts again above 15 %</td></tr>
+          <tr><td>Refill pump</td><td>ON at 30 %, OFF at 95 %</td></tr>
+          <tr><td>Sprinkler pump</td><td>OFF at 10 %, ON again above 15 %</td></tr>
         </table></div>
       <div class="lb info"><b class="t">FIRE CLASS &amp; WATER</b>
         <table>
-          <tr><td><span class="d g"></span></td><td>LOW</td><td>below 45 °C</td><td>30 mL</td></tr>
-          <tr><td><span class="d bl"></span></td><td>MODERATE</td><td>45 °C</td><td>60 mL</td></tr>
-          <tr><td><span class="d y"></span></td><td>HIGH</td><td>55 °C</td><td>90 mL</td></tr>
-          <tr><td><span class="d o"></span></td><td>VERY HIGH</td><td>65 °C</td><td>120 mL</td></tr>
-          <tr><td><span class="d r"></span></td><td>EXTREME</td><td>75 °C</td><td>150 mL</td></tr>
+          <tr><td><span class="d g"></span></td><td>Low</td><td>below 45 °C</td><td>30 mL</td></tr>
+          <tr><td><span class="d bl"></span></td><td>Moderate</td><td>45 °C</td><td>60 mL</td></tr>
+          <tr><td><span class="d y"></span></td><td>High</td><td>55 °C</td><td>90 mL</td></tr>
+          <tr><td><span class="d o"></span></td><td>Very High</td><td>65 °C</td><td>120 mL</td></tr>
+          <tr><td><span class="d r"></span></td><td>Extreme</td><td>75 °C</td><td>150 mL</td></tr>
         </table></div>
       <div class="lb info"><b class="t">BUZZER</b>
         <div>Fast beeps: fire</div><div>Slow beeps: gas</div><div>Silent: normal</div></div>
@@ -123,14 +123,15 @@ table{border-collapse:collapse}
 <script>
 document.getElementById('spare').innerHTML = document.getElementById('leds').innerHTML;
 // tank scale: % marks at real height (1 % = 0.65 mm), LED colour bands beside it
-const marks = [[100, '<b>FULL</b> 100 %'], [95, 'refill stops 95 %'], [65, '65 %'], [35, '35 %'], [30, 'refill starts 30 %'],
-  [10, 'sprinkler stops 10 %'], [0, '<b>EMPTY</b> 0 %']];
+const marks = [[100, '<b>FULL</b> 100 %'], [95, 'refill pump OFF 95 %'], [65, '65 %'], [35, '35 %'], [30, 'refill pump ON 30 %'],
+  [10, 'sprinkler pump OFF 10 %'], [0, '<b>EMPTY</b> 0 %']];
 const bands = [[65, 100, '#2fa84f'], [35, 65, '#2f6fe0'], [5, 35, '#f28a1a'], [0, 5, '#e0352f']];
 for (const id of ['strip1', 'strip2']) {
   const s = document.getElementById(id); let h = '<div class="scale">';
   for (const [a, b, c] of bands) h += `<div class="band" style="bottom:${a}%;height:${b - a}%;background:${c}"></div>`;
   h += '</div>';
   for (const [p, t] of marks) { const top = 5 + 65 * (1 - p / 100); h += `<div class="tick" style="top:${top}mm"></div><div class="tl" style="top:${top}mm">${t}</div>`; }
+  for (const [p, t] of [[80, 'full'], [50, 'half empty'], [20, 'almost empty']]) h += `<div class="tl" style="top:${5 + 65 * (1 - p / 100)}mm;color:#555;font-style:italic">${t}</div>`;
   h += '<div class="cap" style="top:.8mm">TANK LEVEL (stick on the bottle)</div>';
   h += '<div class="cap" style="top:71.2mm">line up 0 % with the water just over the pump</div>';
   s.innerHTML = h;
